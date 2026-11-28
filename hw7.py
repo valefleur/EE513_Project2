@@ -1,6 +1,7 @@
 """HW7: Training Without Clean Images
 
 Run:  uv run python hw7.py                       # all frames of the burst set below
+      uv run python hw7.py --deep-checks         # plus extra problem 4 checks
       uv run python hw7.py --max-frames 16       # only the first 16 (sorted by filename)
       uv run python hw7.py --burst-dir images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000
 
@@ -11,6 +12,7 @@ attribution. Notebook code from his Lecture 11/12 demos is credited where it is 
 """
 import argparse
 import os
+import textwrap
 
 import cv2
 import numpy as np
@@ -18,6 +20,7 @@ import numpy as np
 import my_library.burst as bu
 import my_library.burst_figures as bf
 import my_library.image_metadata as im
+import my_library.latex_formatter as lf
 import my_library.report as report
 from my_library.camera_specs import IPHONE_16_PRO_MAX as cam_spec
 
@@ -41,6 +44,8 @@ if __name__ == "__main__":
     ap.add_argument("--burst-dir", default=default_burst_path)
     ap.add_argument("--black_level", default=BLACK_LEVEL_DN, type=float, help="black level in DN")
     ap.add_argument("--max-frames", type=int, default=None, help="limit to the first N frames")
+    ap.add_argument("--deep-checks", action="store_true",
+                    help="also print extra problem 4 checks (where the large differences are, warping noise)")
     a = ap.parse_args()
     os.makedirs(OUTPUT_PATH, exist_ok=True)
 
@@ -67,10 +72,12 @@ if __name__ == "__main__":
                    ("Bayer pattern (CFA)", info["pattern"], ""),
                    ("black level (measured, Project 1)", f"{info['black_level']}", "DN"),
                    ("saturation (measured, Project 1)", f"{info['saturation']:.0f}", "DN")])
-    report.banner("DELIVERABLE", f"{problem:02d}", "frames and half-size green image")
+    report.banner("DELIVERABLE", f"{problem:02d}", "frames and single-green-plane image")
     report.key_values([("frames in the burst", f"{info['n_frames']}", ""),
-                   ("height of one half-size image", f"{info['shape'][0]}", "rows"),
-                   ("width of one half-size image", f"{info['shape'][1]}", "columns"),
+                   ("height of one green-plane image", f"{info['shape'][0]}", "rows"),
+                   ("width of one green-plane image", f"{info['shape'][1]}", "columns"),
+                   ("pixels in one green-plane image", f"{info['shape'][0] * info['shape'][1]:,}",
+                    f"(1/4 of the mosaic's {info['raw_shape'][0] * info['raw_shape'][1]:,})"),
                    ("raw mosaic (height x width)", f"{info['raw_shape'][0]} x {info['raw_shape'][1]}", "pixels"),
                    ("value range after normalization", f"{stack.min():.4f} to {stack.max():.4f}", "(0 = black, 1 = saturation)")])
 
@@ -143,7 +150,7 @@ if __name__ == "__main__":
     report.table(["method", "median dx " + report.PM + " half-IQR [px]", "median dy " + report.PM + " half-IQR [px]"], rows)
     bias = np.median(full[:, 0]) - np.median(cv2_shifts[:, 0])
     report.say(f"On the full frame cv2's dx is {bias:+.3f} px away from its own DFT-safe-crop dx; a difference near "
-           "+0.5 px is cv2's odd-padding bias (the half-size green width 2016 pads to 2025), not motion.", indent=2)
+           "+0.5 px is cv2's odd-padding bias (the green plane's width of 2016 pixels pads to 2025), not motion.", indent=2)
 
     report.banner("DELIVERABLE", f"{problem:02d}", f"shift of frames 1..{n_frames - 1} relative to frame 0")
     worst = int(np.argmax(mag(cv2_shifts)))
@@ -154,6 +161,30 @@ if __name__ == "__main__":
     report.say(f"Shift = length sqrt(dx^2 + dy^2) of cv2's estimate on the DFT-safe crop. " + report.PM + " = "
            "disagreement of scikit-image and ECC with cv2 (median over frames for the median; at that "
            "frame for the largest). It is an estimator spread, not a statistical error bar.", indent=2)
+
+    # LaTeX table for the write-up: full frame vs DFT-safe crop (same +/- definition for both).
+    disagree_full = np.nanmax([mag(full - sk_shifts), mag(full - ecc_shifts)], axis=0)
+    full_mag, worst_full = mag(full), int(np.argmax(mag(full)))
+    h_full, w_full = stack.shape[1:]
+    h_safe, w_safe = bu.dft_safe_size(h_full), bu.dft_safe_size(w_full)
+    caption = (rf"Shift of frames 1--{n_frames - 1} relative to frame 0 from \texttt{{cv2.phaseCorrelate}} "
+               "on the full green plane and on its DFT-safe center crop. "
+               r"The $\pm$ is the disagreement of scikit-image and ECC with cv2 (median over frames for "
+               "the median; at that frame for the largest).")
+    tex_path = f"{OUTPUT_PATH}p02_shift_table.tex"
+    latex = lf.generate_table(
+        [[rf"Full frame (${h_full} \times {w_full}$)", rf"DFT-safe crop (${h_safe} \times {w_safe}$)"],
+         [lf.latex_pm(np.median(full_mag), float(np.median(disagree_full))),
+          lf.latex_pm(np.median(mag(cv2_shifts)), float(np.median(disagree)))],
+         [lf.latex_pm(full_mag[worst_full], float(disagree_full[worst_full])),
+          lf.latex_pm(mag(cv2_shifts)[worst], float(disagree[worst]))]],
+        ["Region measured", "Median shift (px)", "Largest shift (px)"],
+        caption=textwrap.fill(caption, width=88, break_on_hyphens=False),   # a newline is a space to LaTeX
+        output_path=tex_path, VERBOSE=False, align="lrr", label="tab:hw7_shifts", fit_to_page=True)
+    print()
+    report.say(f"LaTeX table for the write-up (needs \\usepackage{{graphicx}}); also saved to {tex_path}", indent=2)
+    print()
+    print(latex)
 
     problem = 3
     print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
@@ -221,8 +252,121 @@ if __name__ == "__main__":
     report.banner("DELIVERABLE", f"{problem:02d}", "frame vs average figures")
     print(f"    figure 1 (frame vs average)               {fig1}")
     print(f"    figure 2 (DFT-safe vs full-frame crop)    {fig2}\n")
-    report.key_values([("crop (rows, columns)", f"{row}:{row + crop_size}, {col}:{col + crop_size}", "half-size green pixels"),
+    report.key_values([("crop (rows, columns)", f"{row}:{row + crop_size}, {col}:{col + crop_size}", "green-plane pixels"),
                    ("display window", f"{lo:.4f} to {hi:.4f}", "linear light (gamma 2.2)"),
                    ("frames averaged", f"{n_frames}", ""),
                    ("RMS difference between the two averages", f"{d_rms:.5f}", "linear light, in the crop"),
                    ("figure 2 difference-panel scale", f"+/-{dmax:.5f}", "linear light")])
+
+    problem = 4
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 4: noise in one frame = (difference of two aligned frames) / sqrt(2), estimated two ways:
+    standard deviation, and median absolute deviation / 0.6745."""
+    clip = 0.98                                          # ignore pixels where either frame is clipped
+    scale_dn = SATURATION_DN - black_level               # linear light (0-1) -> digital numbers (DN)
+    regions = bu.noise_regions(average, margin)
+    crop_mask = np.zeros_like(regions["all"])
+    crop_mask[sl] = True
+    regions["detail crop"] = crop_mask                   # the crop shown in problem 3
+    names = {"all": "all valid pixels", "flat": "flat (low gradient)", "flat_mid": "flat, mid brightness",
+             "edges": "strong edges (top 10%)", "detail crop": "detail crop (problem 3)"}
+    shown = ["all", "detail crop"] + (["flat", "flat_mid", "edges"] if a.deep_checks else [])
+    pairs = [(2 * i, 2 * i + 1) for i in range(n_frames // 2)]    # disjoint pairs: independent noise
+
+    est, tails = {}, {}
+    for label, frames in (("aligned", aligned), ("unaligned", stack)):
+        per_region = {r: [] for r in shown}
+        per_tail = []
+        for i, j in pairs:
+            d = bu.pair_difference(frames[i], frames[j])
+            ok = (frames[i] < clip) & (frames[j] < clip)
+            for r in shown:
+                per_region[r].append(bu.std_and_mad_sigma(d[regions[r] & ok]))
+            if a.deep_checks:
+                per_tail.append(bu.tail_statistics(d, regions["all"] & ok, regions["edges"]))
+        est[label] = {r: np.array(v) for r, v in per_region.items()}          # (pairs, 2): std, MAD
+        tails[label] = np.array(per_tail)                                     # (pairs, 3)
+
+    def med_spread(x, scale=1.0):
+        return np.median(x) * scale, bu.half_iqr(x) * scale
+
+    report.banner("CHECK", "04a", "standard deviation vs MAD estimate of the noise sigma")
+    report.say("The standard deviation squares every deviation, so it is built around the mean and a few large "
+               "differences dominate it. The MAD is built around the median and ignores the few large differences."
+               "For Gaussian noise the two agree (std / MAD = 1.00); a bigger ratio means some differences are much "
+               f"larger than the rest. Values are the median over {len(pairs)} disjoint frame pairs (0&1, 2&3, ...), "
+               f"so the pairs have independent noise; {report.PM} is half the interquartile range over pairs. "
+               f"DN = digital numbers. Pixels where either frame is above {clip} (clipped) are excluded.", indent=2)
+    rows = []
+    for label, keys in (("aligned", shown), ("unaligned", [r for r in shown if r != "detail crop"])):
+        for r in keys:
+            s, m = est[label][r][:, 0], est[label][r][:, 1]
+            rows.append([label, names[r], f"{int(regions[r].sum()):,}",
+                         report.pm(*med_spread(s, scale_dn), 2), report.pm(*med_spread(m, scale_dn), 2),
+                         report.pm(*med_spread(s / m), 2)])
+        rows.append(None)
+    report.table(["frames", "region", "pixels", "std sigma [DN]", "MAD sigma [DN]", "std / MAD"],
+                 rows[:-1], indent=4, left=(0, 1))
+
+    s_crop, m_crop = est["aligned"]["detail crop"][:, 0], est["aligned"]["detail crop"][:, 1]
+    report.banner("CHECK", "04b", "cross-check against Problem 3 (detail crop only)")
+    report.table(["quantity", "value [DN]"], [
+        ["temporal std across frames (re-reported from CHECK 03a)", f"{sigma_t * scale_dn:.2f}"],
+        ["pair-difference std sigma, aligned (this problem)", report.pm(*med_spread(s_crop, scale_dn), 2)],
+        ["pair-difference MAD sigma, aligned (this problem)", report.pm(*med_spread(m_crop, scale_dn), 2)]])
+    report.say("The first two are both standard deviations of the same noise in the same pixels, so they should "
+               "agree; the temporal std also contains any frame-to-frame brightness drift.", indent=2)
+
+    if a.deep_checks:                                    # optional: only if CHECK 04a raises questions
+        report.banner("CHECK", "04c", "where do the large differences live? (--deep-checks)")
+        rows = []
+        for label in ("aligned", "unaligned"):
+            tf, es, ea = (np.median(tails[label][:, 0]), np.nanmedian(tails[label][:, 1]),
+                          np.median(tails[label][:, 2]))
+            rows.append([label, f"{tf * 100:.3f} %", "0.006 %", f"{es * 100:.0f} %", f"{ea * 100:.0f} %"])
+        report.table(["frames", "|diff| > 4 sigma", "Gaussian", "tail on edges", "edges' area"], rows)
+        report.say("Columns: share of valid pixels whose |difference| exceeds 4 MAD-based sigmas; what Gaussian "
+                   "noise would give; share of those tail pixels lying on strong edges; share of the image that "
+                   "is strong edges. A tail share much larger than the edges' area points at misregistration.",
+                   indent=2)
+
+        gain = bu.bilinear_noise_gain(shifts)                                # per frame, frame 0 = 1.0
+        predicted = np.array([np.sqrt((gain[i] ** 2 + gain[j] ** 2) / 2) for i, j in pairs])
+        measured = est["aligned"]["all"][:, 0] / est["unaligned"]["all"][:, 0]
+        report.banner("CHECK", "04d", "does warping lower the noise as predicted? (--deep-checks)")
+        report.table(["aligned / unaligned std sigma, all valid pixels", "value " + report.PM + " pair spread"], [
+            ["measured", report.pm(*med_spread(measured), 3)],
+            ["predicted from the shifts (analytic, bilinear)",
+             report.pm(np.median(predicted), bu.half_iqr(predicted), 3)]])
+        report.say("Resampling averages neighboring pixels, so aligned frames carry a few percent less noise than "
+                   "raw frames and the aligned sigma reads slightly low.", indent=2)
+
+    s_all, m_all = est["aligned"]["all"][:, 0], est["aligned"]["all"][:, 1]
+    ratio = np.median(s_all / m_all)
+    ratio_unal = np.median(est["unaligned"]["all"][:, 0] / est["unaligned"]["all"][:, 1])
+    report.banner("DELIVERABLE", f"{problem:02d}", "noise sigma from the difference of two aligned frames")
+    (s_v, s_u), (m_v, m_u) = med_spread(s_all), med_spread(m_all)
+    report.key_values([
+        ("sigma from standard deviation", report.pm(s_v, s_u, 5),
+         f"linear light (0-1) = {report.pm(s_v * scale_dn, s_u * scale_dn, 2)} DN"),
+        ("sigma from MAD / 0.6745", report.pm(m_v, m_u, 5),
+         f"linear light (0-1) = {report.pm(m_v * scale_dn, m_u * scale_dn, 2)} DN"),
+        ("ratio std / MAD", report.pm(ratio, bu.half_iqr(s_all / m_all), 2), "(1.00 for Gaussian noise)")], indent=4)
+    report.say(f"Region: all valid pixels, {len(pairs)} disjoint aligned pairs; {report.PM} = half the interquartile "
+               "range over pairs (pair-to-pair spread, not a systematic uncertainty).", indent=4)
+    if ratio < 1.15:
+        sentence = (f"The two estimates agree to within {100 * abs(ratio - 1):.0f}%, so the aligned differences are "
+                    "close to Gaussian and the alignment leaves little structure in the difference image.")
+    else:
+        sentence = (f"The standard deviation is {ratio:.2f}x the MAD-based value because squaring lets a few large "
+                    "differences dominate it while the MAD follows the typical difference; those large differences "
+                    "are most likely edges that are still slightly misaligned, so most pixels line up well but "
+                    f"some do not (unaligned pairs give a ratio of {ratio_unal:.2f}).")
+    report.say("Draft sentence for the write-up (edit in your own words): " + sentence, indent=4, hang=4)
+    if a.deep_checks:
+        tf, es, ea = (np.median(tails["aligned"][:, 0]), np.nanmedian(tails["aligned"][:, 1]),
+                      np.median(tails["aligned"][:, 2]))
+        report.say(f"Deep check: {es * 100:.0f}% of the large differences (> 4 sigma) lie on strong edges, which are "
+                   f"{ea * 100:.0f}% of the image.", indent=4, hang=4)
+    else:
+        report.say("Run with --deep-checks to see where the large differences are.", indent=4)

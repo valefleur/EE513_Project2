@@ -313,3 +313,79 @@ def test_report_say_wraps_at_100_and_pm_formats():
     assert len(lines) > 2 and all(len(l) <= report.WIDTH for l in lines) and lines[1].startswith("    ")
     assert report.pm(0.0584, 0.0121) == "0.058 \u00b1 0.012" and report.pm(-0.02, None, signed=True) == "-0.020"
     assert report.pm(0.5, 0.1, 2, signed=True) == "+0.50 \u00b1 0.10"
+
+
+# ---- noise from the difference of two aligned frames (problem 4) ------------------------------
+from scipy.stats import median_abs_deviation, norm  # known-good reference implementations
+
+
+def test_std_and_mad_agree_for_gaussian_and_match_scipy():
+    d = np.random.default_rng(0).standard_normal(500_000) * 0.02
+    s, m = bu.std_and_mad_sigma(d)
+    assert s == pytest.approx(0.02, rel=0.01) and m == pytest.approx(0.02, rel=0.01)
+    assert m == pytest.approx(median_abs_deviation(d, scale="normal"), rel=1e-3)   # scipy's 1/0.67449
+
+
+def test_pair_difference_over_sqrt2_recovers_single_frame_sigma():
+    """Analytic: Var(n_a - n_b) = 2 sigma^2 and the scene cancels."""
+    rng = np.random.default_rng(1)
+    scene = _scene(15, (300, 400)).astype(np.float64)
+    a = scene + 0.03 * rng.standard_normal(scene.shape)
+    b = scene + 0.03 * rng.standard_normal(scene.shape)
+    s, m = bu.std_and_mad_sigma(bu.pair_difference(a, b))
+    assert s == pytest.approx(0.03, rel=0.02) and m == pytest.approx(0.03, rel=0.02)
+
+
+def test_heavy_tail_inflates_std_but_not_mad():
+    d = np.random.default_rng(2).standard_normal(200_000)
+    d[:2000] = 30.0 * np.random.default_rng(3).standard_normal(2000)          # 1% wild values
+    s, m = bu.std_and_mad_sigma(d)
+    assert s > 2.0 and abs(m - 1.0) < 0.05
+
+
+def test_misregistration_raises_std_over_mad_and_alignment_lowers_it():
+    """Edges that do not line up give large differences only at the edges: ratio rises; undoing the
+    shift brings it back toward 1."""
+    rng = np.random.default_rng(4)
+    scene = np.zeros((300, 400), np.float32)
+    scene[:, 200:] = 0.5
+    scene[100:200, :] += 0.2                                       # strong edges...
+    scene = gaussian_filter(scene, 0.8)                            # ...with a realistic (non-razor) profile
+    a = scene + 0.005 * rng.standard_normal(scene.shape).astype(np.float32)
+    shifted = nd_shift(scene, (0.4, -0.5), order=3, mode="nearest").astype(np.float32)
+    b = shifted + 0.005 * rng.standard_normal(scene.shape).astype(np.float32)
+    ratio = lambda x, y: np.divide(*bu.std_and_mad_sigma(bu.pair_difference(x, y)[10:-10, 10:-10]))
+    bad = ratio(a, b)
+    good = ratio(a, bu.undo_shift(b, -0.5, 0.4))
+    assert bad > 1.3 and good < 1.15 and good < bad
+
+
+@pytest.mark.parametrize("dx,dy", [(0.0, 0.0), (0.3, 0.1), (-0.5, 0.5), (0.05, -0.08)])
+def test_bilinear_noise_gain_matches_measured_attenuation_of_white_noise(dx, dy):
+    noise = np.random.default_rng(6).standard_normal((800, 800)).astype(np.float32)
+    out = bu.undo_shift(noise, dx, dy)[10:-10, 10:-10]
+    assert out.std() == pytest.approx(bu.bilinear_noise_gain(np.array([[dx, dy]]))[0], rel=0.01)
+
+
+def test_noise_regions_are_consistent():
+    img = _scene(16, (200, 300))
+    reg = bu.noise_regions(img, margin=10)
+    assert not reg["all"][:10].any() and not reg["all"][:, -10:].any()
+    assert not (reg["flat"] & reg["edges"]).any()
+    assert (reg["flat_mid"] & ~reg["flat"]).sum() == 0
+    assert reg["edges"].sum() / reg["all"].sum() == pytest.approx(0.10, abs=0.01)
+    assert reg["flat"].sum() / reg["all"].sum() == pytest.approx(0.50, abs=0.01)
+
+
+def test_tail_statistics_gaussian_fraction_and_edge_concentration():
+    rng = np.random.default_rng(5)
+    d = rng.standard_normal((400, 500))
+    valid = np.ones(d.shape, bool)
+    edges = np.zeros(d.shape, bool)
+    edges[:, :50] = True                                           # 10% of the area
+    frac, share, area = bu.tail_statistics(d, valid, edges)
+    assert frac == pytest.approx(2 * norm.sf(4), abs=1.5e-4) and area == pytest.approx(0.10)
+    d2 = d.copy()
+    d2[:, :50] += 8.0 * rng.standard_normal((400, 50))             # big differences only on 'edges'
+    frac2, share2, _ = bu.tail_statistics(d2, valid, edges)
+    assert share2 > 0.9 and frac2 > frac

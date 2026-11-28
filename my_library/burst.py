@@ -34,7 +34,7 @@ def load_burst_green(paths, saturation, which=0, black_level=None, clip=False):
 
     Returns
     -------
-    stack : (N, H/2, W/2) float32
+    stack : (N, H/2, W/2) float32   (each plane has 1/4 of the mosaic's pixels: one green site per 2x2 tile)
     info : dict   pattern, black_level, saturation, n_frames, shape, raw_shape.
     Raises ValueError if any frame's CFA pattern, black level or shape differs from frame 0.
     """
@@ -346,3 +346,100 @@ def frame_gains(stack, margin=0):
     inner = stack[:, margin:stack.shape[1] - margin, margin:stack.shape[2] - margin]
     m = inner.reshape(len(stack), -1).mean(axis=1, dtype=np.float64)
     return m / m[0]
+
+
+# ---- noise from the difference of two aligned frames (HW7 problem 4) --------------------------
+MAD_TO_SIGMA = 0.6745      # median(|x - median(x)|) of N(0, sigma^2) equals 0.6745 * sigma
+
+
+def pair_difference(a, b):
+    """(a - b) / sqrt(2) for two aligned frames of the same scene, in float64.
+
+    Math: if a = s + n_a and b = s + n_b with the same scene s and independent noise of
+    variance sigma^2, then a - b = n_a - n_b has variance 2 sigma^2 and the scene cancels.
+    Dividing by sqrt(2) gives a quantity whose standard deviation is sigma.
+
+    Method (difference of two aligned frames over sqrt(2)) per Professor James McNames' HW7
+    assignment (Part 1, item 4).
+    """
+    return (a.astype(np.float64) - b.astype(np.float64)) / np.sqrt(2.0)
+
+
+def std_and_mad_sigma(d):
+    """Two estimates of sigma from the values `d` (any shape), ignoring NaNs.
+
+    std : sample standard deviation (ddof=1), the classical estimate. One large outlier or a
+          heavy tail of large values inflates it, because deviations are squared.
+    mad : median(|d - median(d)|) / 0.6745. The median ignores up to half the data being
+          wild, so it reports the width of the central bulk. The divisor makes the two
+          estimates agree when d really is Gaussian (0.6745 = the 75th percentile of N(0,1)).
+
+    Attribution: both estimators per Professor James McNames' HW7 assignment (item 4).
+
+    Returns (std, mad).
+    """
+    d = np.asarray(d, np.float64).ravel()
+    d = d[~np.isnan(d)]
+    return float(d.std(ddof=1)), float(np.median(np.abs(d - np.median(d))) / MAD_TO_SIGMA)
+
+
+def noise_regions(average, margin, edge_percentile=90.0):
+    """Boolean masks that split the image into regions where noise estimates mean different things.
+
+    Built from the burst `average` (little noise left, so its gradient is mostly scene):
+      'all'       every pixel at least `margin` from the edge (no reflected-border fill)
+      'flat'      'all' pixels whose gradient magnitude is below the median (smooth scene)
+      'edges'     'all' pixels above the `edge_percentile` gradient percentile (strong edges,
+                  where a sub-pixel misalignment leaves the largest difference)
+      'flat_mid'  'flat' pixels with brightness between the 25th and 75th percentile (smooth
+                  AND similar brightness, so neither edges nor the brightness dependence of
+                  photon noise mix different noise levels together)
+    Gradient = Sobel magnitude (cv2) of the average, in linear light per pixel.
+    """
+    avg = average.astype(np.float32)
+    grad = np.hypot(cv2.Sobel(avg, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(avg, cv2.CV_32F, 0, 1, ksize=3))
+    allm = np.zeros(avg.shape, bool)
+    allm[margin:avg.shape[0] - margin, margin:avg.shape[1] - margin] = True
+    flat = allm & (grad < np.median(grad[allm]))
+    edges = allm & (grad > np.percentile(grad[allm], edge_percentile))
+    lo, hi = np.percentile(avg[flat], [25, 75])
+    return {"all": allm, "flat": flat, "edges": edges, "flat_mid": flat & (avg >= lo) & (avg <= hi)}
+
+
+def tail_statistics(d, valid, edges, k=4.0):
+    """Where do the unusually large differences live?
+
+    Tail = pixels (inside `valid`) with |d - median| > k * (MAD-based sigma). For Gaussian data
+    the tail fraction is 2*(1 - Phi(k)) = 6.3e-5 at k = 4.
+
+    Returns (tail_fraction, edge_share, edge_area_share):
+      tail_fraction    tail pixels / valid pixels
+      edge_share       fraction of tail pixels that lie in `edges`
+      edge_area_share  fraction of valid pixels that lie in `edges`
+    If large differences came from independent noise, edge_share would equal edge_area_share; a
+    much larger edge_share points at misregistration (or edge-dependent resampling blur).
+    """
+    vals = d[valid]
+    _, mad = std_and_mad_sigma(vals)
+    tail = valid & (np.abs(d - np.median(vals)) > k * mad)
+    n_tail = int(tail.sum())
+    share = float((tail & edges).sum() / n_tail) if n_tail else float("nan")
+    return n_tail / int(valid.sum()), share, float((edges & valid).sum() / valid.sum())
+
+
+def bilinear_noise_gain(shifts):
+    """Predicted factor by which undoing `shifts` (cv2.INTER_LINEAR) scales white-noise std.
+
+    Bilinear resampling at a fractional offset f on an axis averages two neighbors with weights
+    (1 - f, f), so independent noise variance is multiplied by (1 - f)^2 + f^2 on that axis
+    (f = |shift| mod 1). The two axes multiply. A shift of 0.05 px already lowers the noise std by
+    about 5% (the loss is first order in f); a half-pixel shift lowers it by half.
+
+    Parameters
+    ----------
+    shifts : (N, 2) array of (dx, dy) in pixels.
+
+    Returns (N,) array of std gains (1.0 for an exact integer shift).
+    """
+    f = np.abs(np.asarray(shifts, np.float64)) % 1.0
+    return np.prod(np.sqrt((1 - f) ** 2 + f ** 2), axis=1)

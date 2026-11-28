@@ -70,7 +70,7 @@ def plot_crop_panels(images, names, row, col, size, path, title, window_from=-1,
         ax.set_title(f"difference: panel {i + 1} minus panel {j + 1}\n"
                      f"gray = 0, white/black = +/-{dmax:.4f} (linear)", fontsize=9)
         ax.axis("off")
-    fig.suptitle(f"{title}\ncrop rows {row}:{row + size}, cols {col}:{col + size} of the half-size green image; "
+    fig.suptitle(f"{title}\ncrop rows {row}:{row + size}, cols {col}:{col + size} of the green-plane image; "
                  f"linear {lo:.4f}-{hi:.4f} -> gray, gamma {gamma}; same window on every image panel", fontsize=10)
     if show:
         plt.show()
