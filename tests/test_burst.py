@@ -389,3 +389,52 @@ def test_tail_statistics_gaussian_fraction_and_edge_concentration():
     d2[:, :50] += 8.0 * rng.standard_normal((400, 50))             # big differences only on 'edges'
     frac2, share2, _ = bu.tail_statistics(d2, valid, edges)
     assert share2 > 0.9 and frac2 > frac
+
+
+# ---- shift summary and Gaussian noisy copies (problems 2 and 5) --------------------------------
+from skimage.metrics import peak_signal_noise_ratio  # known-good PSNR
+
+import my_library.demosaic as dm
+
+
+def test_shift_summary_picks_median_largest_and_their_own_uncertainty():
+    s = bu.shift_summary(np.array([0.05, 0.14, 0.03, 0.06]), np.array([0.01, 0.02, 0.005, 0.015]))
+    assert s == {"median": pytest.approx(0.055), "median_unc": pytest.approx(0.0125),
+                 "largest": 0.14, "largest_unc": 0.02, "worst_frame": 2}
+
+
+def test_gaussian_noisy_copies_have_the_requested_sigma_zero_mean_and_are_independent():
+    clean = np.full((600, 800), 0.4)
+    a, b = bu.gaussian_noisy_copies(clean, 0.05, 2, np.random.default_rng(0))
+    n_a, n_b = (a - clean).ravel(), (b - clean).ravel()
+    n = clean.size
+    assert n_a.std() == pytest.approx(0.05, rel=0.01) and abs(n_a.mean()) < 5 * 0.05 / np.sqrt(n)
+    assert abs(np.corrcoef(n_a, n_b)[0, 1]) < 5 / np.sqrt(n)                  # independent draws
+    assert not np.array_equal(a, b) and a.min() < 0.4 - 3 * 0.05              # unclipped tails exist
+
+
+def test_noisy_copies_are_reproducible_with_a_seed_and_differ_with_another():
+    clean = np.zeros((50, 60))
+    a1, _ = bu.gaussian_noisy_copies(clean, 1.0, 2, np.random.default_rng(7))
+    a2, _ = bu.gaussian_noisy_copies(clean, 1.0, 2, np.random.default_rng(7))
+    a3, _ = bu.gaussian_noisy_copies(clean, 1.0, 2, np.random.default_rng(8))
+    assert np.array_equal(a1, a2) and not np.array_equal(a1, a3)
+
+
+@pytest.mark.parametrize("sigma", [0.02, 0.08])
+def test_psnr_of_a_noisy_copy_matches_the_analytic_value_and_scikit_image(sigma):
+    """Analytic: PSNR = 20 log10(peak / sigma) for zero-mean Gaussian noise. Known-good: scikit-image."""
+    clean = _scene(21, (500, 700)).astype(np.float64)
+    a, _ = bu.gaussian_noisy_copies(clean, sigma, 2, np.random.default_rng(1))
+    got = dm.psnr(a, clean, peak=1.0)
+    assert got == pytest.approx(20 * np.log10(1.0 / sigma), abs=0.02)
+    assert got == pytest.approx(peak_signal_noise_ratio(clean, a, data_range=1.0), abs=1e-6)
+    # PSNR moves by 20 log10(peak ratio) with the peak, because the error does not depend on it
+    assert dm.psnr(a, clean, peak=0.5) == pytest.approx(got + 20 * np.log10(0.5), abs=1e-9)
+
+
+def test_problem4_method_applied_to_the_synthetic_pair_recovers_the_added_sigma():
+    clean = np.full((500, 700), 0.3)
+    a, b = bu.gaussian_noisy_copies(clean, 0.04, 2, np.random.default_rng(2))
+    s, m = bu.std_and_mad_sigma(bu.pair_difference(a, b))
+    assert s == pytest.approx(0.04, rel=0.01) and m == pytest.approx(0.04, rel=0.01)

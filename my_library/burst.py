@@ -443,3 +443,42 @@ def bilinear_noise_gain(shifts):
     """
     f = np.abs(np.asarray(shifts, np.float64)) % 1.0
     return np.prod(np.sqrt((1 - f) ** 2 + f ** 2), axis=1)
+
+
+def shift_summary(magnitudes, disagreement):
+    """Median and largest shift, each with its uncertainty, computed once for reuse.
+
+    Parameters
+    ----------
+    magnitudes : (N,) shift lengths in pixels, one per frame (frame 0, the reference, excluded).
+    disagreement : (N,) per-frame uncertainty, e.g. how far independent estimators land from the
+        estimate being summarized (same units).
+
+    Returns
+    -------
+    dict with 'median' and 'median_unc' (median of the per-frame disagreement), 'largest' and
+    'largest_unc' (the disagreement at that same frame), and 'worst_frame' (1-based, as printed).
+    """
+    worst = int(np.argmax(magnitudes))
+    return {"median": float(np.median(magnitudes)), "median_unc": float(np.median(disagreement)),
+            "largest": float(magnitudes[worst]), "largest_unc": float(disagreement[worst]),
+            "worst_frame": worst + 1}
+
+
+def gaussian_noisy_copies(clean, sigma, n_copies, rng):
+    """`n_copies` independent noisy versions of `clean`: clean + N(0, sigma^2), unclipped.
+
+    Each copy gets its own draw from `rng`, so the noise in different copies is independent
+    (their correlation is 0 apart from sampling error of order 1/sqrt(pixels)). Not clipped to
+    [0, 1]: clipping would make the noise non-Gaussian and biased where the signal is near black.
+    Two copies of one clean image are also the pair needed for Noise2Noise-style training.
+
+    Parameters
+    ----------
+    clean : (H, W) array, linear light in [0, 1].
+    sigma : noise standard deviation in the same units as `clean`.
+    n_copies : how many copies. rng : numpy Generator (pass a seeded one for reproducibility).
+
+    Returns a list of n_copies float64 arrays shaped like `clean`.
+    """
+    return [clean + rng.normal(0.0, sigma, clean.shape) for _ in range(n_copies)]

@@ -19,6 +19,7 @@ import numpy as np
 
 import my_library.burst as bu
 import my_library.burst_figures as bf
+import my_library.demosaic as dm
 import my_library.image_metadata as im
 import my_library.latex_formatter as lf
 import my_library.report as report
@@ -38,6 +39,9 @@ SATURATION_DN = cam_spec.saturation_dn          # 4095
 BLACK_LEVEL_DN = 527.45       # Measured in Project 1
 
 SHOW = False
+TRAIN_NOISE_FACTOR = 4      # problem 5: training noise std = 4 x the robust (MAD) estimate from problem 4
+TRAIN_SEED = 513            # fixed seed so the noisy copies are reproducible
+PSNR_PEAK = 1.0             # linear light normalized so black = 0 and saturation = 1
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
@@ -97,6 +101,9 @@ if __name__ == "__main__":
                      for i in range(1, n_frames)])
     # Per-frame uncertainty: how far the other two estimators land from cv2 (vector length, px).
     disagree = np.nanmax([mag(cv2_shifts - sk_shifts), mag(cv2_shifts - ecc_shifts)], axis=0)
+    disagree_full = np.nanmax([mag(full - sk_shifts), mag(full - ecc_shifts)], axis=0)
+    safe_summary = bu.shift_summary(mag(cv2_shifts), disagree)           # used by the deliverable and the table
+    full_summary = bu.shift_summary(mag(full), disagree_full)
 
     report.say("Shift of each frame relative to frame 0, in pixels (+dx = content moved right, "
            "+dy = content moved down). cv2 is the assignment's method (DFT-safe crop); scikit-image "
@@ -153,18 +160,16 @@ if __name__ == "__main__":
            "+0.5 px is cv2's odd-padding bias (the green plane's width of 2016 pixels pads to 2025), not motion.", indent=2)
 
     report.banner("DELIVERABLE", f"{problem:02d}", f"shift of frames 1..{n_frames - 1} relative to frame 0")
-    worst = int(np.argmax(mag(cv2_shifts)))
     report.key_values([
-        ("median shift", report.pm(np.median(mag(cv2_shifts)), float(np.median(disagree))), "px"),
-        ("largest shift", report.pm(mag(cv2_shifts)[worst], float(disagree[worst])), f"px (frame {worst + 1})"),
+        ("median shift", report.pm(safe_summary["median"], safe_summary["median_unc"]), "px"),
+        ("largest shift", report.pm(safe_summary["largest"], safe_summary["largest_unc"]),
+         f"px (frame {safe_summary['worst_frame']})"),
         ("weakest cv2 correlation peak", f"{np.nanmin(responses):.3f}", f"(median {np.nanmedian(responses):.3f}, unitless)")])
     report.say(f"Shift = length sqrt(dx^2 + dy^2) of cv2's estimate on the DFT-safe crop. " + report.PM + " = "
            "disagreement of scikit-image and ECC with cv2 (median over frames for the median; at that "
            "frame for the largest). It is an estimator spread, not a statistical error bar.", indent=2)
 
     # LaTeX table for the write-up: full frame vs DFT-safe crop (same +/- definition for both).
-    disagree_full = np.nanmax([mag(full - sk_shifts), mag(full - ecc_shifts)], axis=0)
-    full_mag, worst_full = mag(full), int(np.argmax(mag(full)))
     h_full, w_full = stack.shape[1:]
     h_safe, w_safe = bu.dft_safe_size(h_full), bu.dft_safe_size(w_full)
     caption = (rf"Shift of frames 1--{n_frames - 1} relative to frame 0 from \texttt{{cv2.phaseCorrelate}} "
@@ -174,17 +179,16 @@ if __name__ == "__main__":
     tex_path = f"{OUTPUT_PATH}p02_shift_table.tex"
     latex = lf.generate_table(
         [[rf"Full frame (${h_full} \times {w_full}$)", rf"DFT-safe crop (${h_safe} \times {w_safe}$)"],
-         [lf.latex_pm(np.median(full_mag), float(np.median(disagree_full))),
-          lf.latex_pm(np.median(mag(cv2_shifts)), float(np.median(disagree)))],
-         [lf.latex_pm(full_mag[worst_full], float(disagree_full[worst_full])),
-          lf.latex_pm(mag(cv2_shifts)[worst], float(disagree[worst]))]],
+         [lf.latex_pm(full_summary["median"], full_summary["median_unc"]),
+          lf.latex_pm(safe_summary["median"], safe_summary["median_unc"])],
+         [lf.latex_pm(full_summary["largest"], full_summary["largest_unc"]),
+          lf.latex_pm(safe_summary["largest"], safe_summary["largest_unc"])]],
         ["Region measured", "Median shift (px)", "Largest shift (px)"],
         caption=textwrap.fill(caption, width=88, break_on_hyphens=False),   # a newline is a space to LaTeX
         output_path=tex_path, VERBOSE=False, align="lrr", label="tab:hw7_shifts", fit_to_page=True)
     print()
-    report.say(f"LaTeX table for the write-up (needs \\usepackage{{graphicx}}); also saved to {tex_path}", indent=2)
-    print()
-    print(latex)
+    report.say(f"LaTeX table needs \\usepackage{{graphicx}}; saved to {tex_path}", indent=2)
+
 
     problem = 3
     print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
@@ -370,3 +374,43 @@ if __name__ == "__main__":
                    f"{ea * 100:.0f}% of the image.", indent=4, hang=4)
     else:
         report.say("Run with --deep-checks to see where the large differences are.", indent=4)
+
+    problem = 5
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 5: training pair = two independent Gaussian-noise copies of the clean (aligned-average) image,
+    each with std 4 x the MAD-based sigma from problem 4. Report PSNR of one copy and the peak used."""
+    clean = average                                       # DFT-safe aligned burst average (problem 3)
+    sigma_train = TRAIN_NOISE_FACTOR * m_v                # m_v: MAD-based sigma in linear light (problem 4)
+    noisy_a, noisy_b = bu.gaussian_noisy_copies(clean, sigma_train, 2, np.random.default_rng(TRAIN_SEED))
+    psnr_a = dm.psnr(noisy_a, clean, peak=PSNR_PEAK)
+    psnr_b = dm.psnr(noisy_b, clean, peak=PSNR_PEAK)
+    rms = lambda p: PSNR_PEAK * 10 ** (-p / 20)           # RMS error recovered from a PSNR (no recomputation)
+    s_pair, m_pair = bu.std_and_mad_sigma(bu.pair_difference(noisy_a, noisy_b))   # problem 4's method on the pair
+    psnr_stat = 10 / np.log(10) * np.sqrt(2 / clean.size)                          # sampling error of a PSNR, dB
+    psnr_expected = 20 * np.log10(PSNR_PEAK / sigma_train)
+    psnr_expected_unc = 20 / np.log(10) * (m_u / m_v)     # from the pair-to-pair spread of the MAD estimate
+
+    report.banner("CHECK", "05a", "are the noisy copies what we meant to make?")
+    rows = [["expected: 4 x MAD sigma (problem 4)", f"{sigma_train:.5f}", "1.000"],
+            ["RMS of (copy A - clean), from its PSNR", f"{rms(psnr_a):.5f}", f"{rms(psnr_a) / sigma_train:.3f}"],
+            ["RMS of (copy B - clean), from its PSNR", f"{rms(psnr_b):.5f}", f"{rms(psnr_b) / sigma_train:.3f}"],
+            ["std of (A - B) / sqrt(2): problem 4's std", f"{s_pair:.5f}", f"{s_pair / sigma_train:.3f}"],
+            ["MAD of (A - B) / sqrt(2) / 0.6745", f"{m_pair:.5f}", f"{m_pair / sigma_train:.3f}"]]
+    report.table(["quantity (linear light, 0-1)", "value", "/ expected"], rows)
+    report.say("The last two rows apply problem 4's method to the synthetic pair: if the two noise draws are "
+               "independent they must recover the noise sigma we added (ratios near 1.000).", indent=2)
+
+    report.banner("DELIVERABLE", f"{problem:02d}", "PSNR of one noisy copy against the clean image")
+    report.key_values([
+        ("PSNR of noisy copy A", report.pm(psnr_a, psnr_stat, 3), "dB"),
+        ("PSNR of noisy copy B", report.pm(psnr_b, psnr_stat, 3), "dB"),
+        ("peak used", f"{PSNR_PEAK:.1f}", "(full scale: black = 0, saturation = 1)"),
+        ("noise std added to each copy", f"{sigma_train:.5f}", f"linear light = {sigma_train * scale_dn:.1f} DN"),
+        ("expected PSNR, 20 log10(peak / std)", report.pm(psnr_expected, psnr_expected_unc, 3), "dB")], indent=4)
+    report.say(f"Clean image = average of {n_frames} DFT-safe-aligned frames. The first {report.PM} is the sampling "
+               f"error of a PSNR from {clean.size:,} pixels; the {report.PM} on the expected value comes from the "
+               "pair-to-pair spread of the MAD estimate. Noise is unclipped Gaussian; the two copies use independent "
+               f"draws (seed {TRAIN_SEED}).", indent=4, hang=0)
+    report.say(f"PSNR depends on the peak: with the brightest clean pixel ({clean.max():.3f}) as the peak instead, "
+               f"the same copy scores {psnr_a + 20 * np.log10(clean.max()):.2f} dB (PSNR shifts by 20 log10 of the "
+               "peak ratio because the error does not depend on the peak).", indent=4)
