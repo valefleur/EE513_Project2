@@ -160,7 +160,7 @@ def test_spike_ratio_is_one_for_a_flat_curve_and_finds_an_injected_spike():
 def test_plot_loss_curve_writes_png_and_hw6_wrapper_target_exists(tmp_path):
     import my_library.denoiser_figures as dnf
     p = tmp_path / "loss.png"
-    dnf.plot_loss_curve(np.linspace(1, 0.1, 100) + 0.01, str(p), "t", baseline=0.2, smooth=10)
+    dnf.plot_loss_curve(np.linspace(1, 0.1, 100) + 0.01, str(p), "t", references=[(0.2, "doing nothing"), (0.05, "floor")], smooth=10)
     assert p.stat().st_size > 1_000
     dnf.plot_loss_curve(np.linspace(1, 0.1, 100), str(tmp_path / "l2.png"), "t", smooth=None, loglog=True)
     assert (tmp_path / "l2.png").stat().st_size > 1_000
@@ -190,3 +190,25 @@ def test_first_step_below_finds_when_the_moving_average_crosses_a_level():
     losses = np.concatenate([np.full(40, 8.0), np.full(60, 1.0)])
     assert dn.first_step_below(losses, 3.0, window=10) == 48
     assert dn.first_step_below(losses, 0.5, window=10) is None                # never gets that low
+
+
+def test_noise2noise_loss_has_a_floor_at_the_target_noise_yet_still_denoises_like_the_clean_target_network():
+    """Analytic: with target = clean + n_b, E[(f(y_a) - y_b)^2] = E[(f(y_a) - x)^2] + sigma^2, so the loss cannot fall below
+    sigma^2, yet the minimizer is the same function as with the clean target (n_b is independent of the input)."""
+    clean = _smooth_image((160, 220))
+    sigma = 0.1
+    rng = np.random.default_rng(3)
+    noisy_a, noisy_b = (clean + sigma * rng.standard_normal(clean.shape) for _ in range(2))
+    split = 150
+    results = {}
+    for name, target in (("clean", clean), ("n2n", noisy_b)):
+        net = dn.build_denoiser(3, 16, seed=0)                                  # identical starting weights
+        fit = dn.train_denoiser(net, noisy_a, target, steps=400, batch=8, patch=32,
+                                rng=np.random.default_rng(4), col_limit=split, lr=2e-3)   # identical patches
+        den = dn.denoise_image(net, noisy_a[:, split:])
+        results[name] = (fit["losses"][-50:].mean(), np.mean((den - clean[:, split:]) ** 2))
+    assert results["n2n"][0] > 0.85 * sigma ** 2                                 # cannot beat the target's own noise
+    assert results["clean"][0] < 0.85 * sigma ** 2                               # the clean target has no such floor
+    noisy_mse = np.mean((noisy_a[:, split:] - clean[:, split:]) ** 2)
+    assert results["n2n"][1] < 0.6 * noisy_mse and results["clean"][1] < 0.6 * noisy_mse     # both denoise held-out pixels
+    assert results["n2n"][1] < 2.0 * results["clean"][1]                         # and Noise2Noise is comparable

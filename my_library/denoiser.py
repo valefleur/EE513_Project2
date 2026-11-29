@@ -158,8 +158,8 @@ def mermaid_diagram(net, title=None):
     return "\n".join(lines)
 
 
-def sample_patch_pairs(noisy, clean, n, size, rng, col_limit=None):
-    """`n` random size x size patches taken at the SAME random positions of `noisy` and `clean`.
+def sample_patch_pairs(noisy, target, n, size, rng, col_limit=None):
+    """`n` random size x size patches taken at the SAME random positions of `noisy` and `target`.
 
     Patches lie entirely in the columns [0, col_limit), so the columns at and beyond col_limit
     (e.g. the right 30% of the frame) are never seen in training and stay available for scoring.
@@ -171,27 +171,32 @@ def sample_patch_pairs(noisy, clean, n, size, rng, col_limit=None):
 
     Parameters
     ----------
-    noisy, clean : (H, W) arrays of the same shape.
+    noisy, target : (H, W) arrays of the same shape (target = the clean image, or a second noisy copy).
     n, size : number of patches and their side. rng : numpy Generator. col_limit : int or None (all columns).
 
     Returns
     -------
-    (x, y) : clean and noisy patches, float32 arrays of shape (n, 1, size, size).
+    (x, y) : target and noisy patches, float32 arrays of shape (n, 1, size, size).
     """
-    h, w = clean.shape
+    h, w = target.shape
     limit = w if col_limit is None else col_limit          # training may use columns 0 .. limit - 1
     rows = rng.integers(0, h - size + 1, n)
     # A patch starting at column c covers c .. c + size - 1, so the last allowed start is limit - size:
     # the patch then ends exactly at column limit - 1 and never touches the held-out columns.
     cols = rng.integers(0, limit - size + 1, n)
-    x = np.stack([clean[r:r + size, c:c + size] for r, c in zip(rows, cols)])[:, None].astype(np.float32)
+    x = np.stack([target[r:r + size, c:c + size] for r, c in zip(rows, cols)])[:, None].astype(np.float32)
     y = np.stack([noisy[r:r + size, c:c + size] for r, c in zip(rows, cols)])[:, None].astype(np.float32)
     return x, y
 
 
-def train_denoiser(net, noisy, clean, steps, batch, patch, rng, col_limit=None, lr=1e-3, device="cpu",
+def train_denoiser(net, noisy, target, steps, batch, patch, rng, col_limit=None, lr=1e-3, device="cpu",
                    progress=None):
-    """Train `net` the ordinary way: input a noisy patch, target the clean patch, mean squared error, Adam.
+    """Train `net`: input a noisy patch, target the patch of `target`, mean squared error, Adam.
+
+    With target = the clean image this is the ordinary way. With target = a SECOND, independently noisy copy
+    it is Noise2Noise: the noise in the target is independent of the noise in the input, so on average it
+    cannot be predicted and the minimizer of the squared error is still the clean image (the loss just cannot
+    fall below the target's own noise variance).
 
     Each step draws `batch` random patch pairs (sample_patch_pairs), computes
         loss = mean over pixels of (net(y) - x)^2,
@@ -208,7 +213,7 @@ def train_denoiser(net, noisy, clean, steps, batch, patch, rng, col_limit=None, 
     Parameters
     ----------
     net : the model (modified in place; build a fresh one for each training run).
-    noisy, clean : (H, W) float arrays. steps, batch, patch : number of steps, patches per step, patch side.
+    noisy, target : (H, W) float arrays. steps, batch, patch : number of steps, patches per step, patch side.
     rng : numpy Generator for the patch positions. col_limit : training uses columns < col_limit.
     lr : Adam learning rate. device : 'cpu', 'cuda' or 'mps'.
     progress : optional callback progress(step, loss) called after every step (step counts from 1),
@@ -222,7 +227,7 @@ def train_denoiser(net, noisy, clean, steps, batch, patch, rng, col_limit=None, 
     optimizer = torch.optim.Adam(net.parameters(), lr=lr)
     losses, start = np.empty(steps), time.time()
     for step in range(steps):
-        x, y = sample_patch_pairs(noisy, clean, batch, patch, rng, col_limit)
+        x, y = sample_patch_pairs(noisy, target, batch, patch, rng, col_limit)
         loss = F.mse_loss(net(torch.from_numpy(y).to(device)), torch.from_numpy(x).to(device))
         optimizer.zero_grad()
         loss.backward()

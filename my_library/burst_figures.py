@@ -75,7 +75,7 @@ def plot_crop_panels(images, names, row, col, size, path, title, window_from=-1,
         for k, (d, label) in enumerate(zip(diffs, labels)):
             ax = fig.add_subplot(gs[len(images) + 1 + k])
             ax.imshow(0.5 + 0.5 * np.clip(d / dmax, -1, 1), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
-            ax.set_title(f"difference: {label}\nRMS {np.sqrt(np.mean(d ** 2)):.4f}; gray = 0, "
+            ax.set_title(f"difference:\n{label}\nRMS {np.sqrt(np.mean(d ** 2)):.4f}; gray = 0, "
                          f"white/black = +/-{dmax:.4f}", fontsize=9)
             ax.axis("off")
     r0, c0 = origin[0] + row, origin[1] + col

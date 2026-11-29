@@ -390,6 +390,8 @@ if __name__ == "__main__":
     """Item 5: training pair = two independent Gaussian-noise copies of the clean (aligned-average) image,
     each with std 4 x the MAD-based sigma from problem 4. Report PSNR of one copy and the peak used."""
     clean = average                                       # DFT-safe aligned burst average (problem 3)
+    clean_name = f"burst average of {n_frames} frames"      # what the 'clean' image really is (a reference, not truth)
+    sup_name, n2n_name = "supervised", "self-supervised (Noise2Noise)"
     sigma_train = TRAIN_NOISE_FACTOR * m_v                # m_v: MAD-based sigma in linear light (problem 4)
     noisy_a, noisy_b = bu.gaussian_noisy_copies(clean, sigma_train, 2, np.random.default_rng(TRAIN_SEED))
     psnr_a = dm.psnr(noisy_a, clean, peak=PSNR_PEAK)
@@ -402,26 +404,28 @@ if __name__ == "__main__":
 
     report.banner("CHECK", "05a", "are the noisy copies what we meant to make?")
     rows = [["expected: 4 x MAD sigma (problem 4)", f"{sigma_train:.5f}", "1.000"],
-            ["RMS of (copy A - clean), from its PSNR", f"{rms(psnr_a):.5f}", f"{rms(psnr_a) / sigma_train:.3f}"],
-            ["RMS of (copy B - clean), from its PSNR", f"{rms(psnr_b):.5f}", f"{rms(psnr_b) / sigma_train:.3f}"],
+            ["RMS of (copy A - burst average), from its PSNR", f"{rms(psnr_a):.5f}", f"{rms(psnr_a) / sigma_train:.3f}"],
+            ["RMS of (copy B - burst average), from its PSNR", f"{rms(psnr_b):.5f}", f"{rms(psnr_b) / sigma_train:.3f}"],
             ["std of (A - B) / sqrt(2): problem 4's std", f"{s_pair:.5f}", f"{s_pair / sigma_train:.3f}"],
             ["MAD of (A - B) / sqrt(2) / 0.6745", f"{m_pair:.5f}", f"{m_pair / sigma_train:.3f}"]]
     report.table(["quantity (linear light, 0-1)", "value", "/ expected"], rows)
     report.say("The last two rows apply problem 4's method to the synthetic pair: if the two noise draws are "
                "independent they must recover the noise sigma we added (ratios near 1.000).", indent=2)
 
-    report.banner("DELIVERABLE", f"{problem:02d}", "PSNR of one noisy copy against the clean image")
+    report.banner("DELIVERABLE", f"{problem:02d}", "PSNR of one noisy copy against the burst average (the clean image)")
     report.key_values([
         ("PSNR of noisy copy A", report.pm(psnr_a, psnr_stat, 3), "dB"),
         ("PSNR of noisy copy B", report.pm(psnr_b, psnr_stat, 3), "dB"),
         ("peak used", f"{PSNR_PEAK:.1f}", "(full scale: black = 0, saturation = 1)"),
         ("noise std added to each copy", f"{sigma_train:.5f}", f"linear light = {sigma_train * scale_dn:.1f} DN"),
         ("expected PSNR, 20 log10(peak / std)", report.pm(psnr_expected, psnr_expected_unc, 3), "dB")], indent=4)
-    report.say(f"Clean image = average of {n_frames} DFT-safe-aligned frames. The first {report.PM} is the sampling "
+    report.say(f"The 'clean image' is the {clean_name} (DFT-safe aligned): a reference, not truth. Its own noise is about "
+               f"{m_v / np.sqrt(n_frames) * scale_dn:.1f} DN (the aligned single-frame MAD sigma over sqrt(N)), small next to the "
+               f"{sigma_train * scale_dn:.0f} DN we add. The first {report.PM} is the sampling "
                f"error of a PSNR from {clean.size:,} pixels; the {report.PM} on the expected value comes from the "
                "pair-to-pair spread of the MAD estimate. Noise is unclipped Gaussian; the two copies use independent "
                f"draws (seed {TRAIN_SEED}).", indent=4, hang=0)
-    report.say(f"PSNR depends on the peak: with the brightest clean pixel ({clean.max():.3f}) as the peak instead, "
+    report.say(f"PSNR depends on the peak: with the brightest pixel of the burst average ({clean.max():.3f}) as the peak instead, "
                f"the same copy scores {psnr_a + 20 * np.log10(clean.max()):.2f} dB (PSNR shifts by 20 log10 of the "
                "peak ratio because the error does not depend on the peak).", indent=4)
 
@@ -479,11 +483,20 @@ if __name__ == "__main__":
     """Item 7: train the denoiser the ordinary way: input noisy copy A, target the clean image, mean squared
     error. Plot the loss against step."""
     split = int(TRAIN_FRACTION * clean.shape[1])          # columns [0, split) train; [split, W) are held out
-    net = dn.build_denoiser(DENOISER_DEPTH, DENOISER_CHANNELS, TRAIN_SEED)     # a fresh initialization
-    report.say(f"Training {args.train_steps} steps on {device} (one '.' per step; a status line every 50 steps):", indent=2)
-    fit = dn.train_denoiser(net, noisy_a, clean, args.train_steps, TRAIN_BATCH, TRAIN_PATCH,
-                            np.random.default_rng(TRAIN_SEED + 1), col_limit=split, lr=TRAIN_LR, device=device,
-                            progress=report.progress_dots(args.train_steps))
+
+    def train_copy(target, what):
+        """Train a fresh network on input = noisy copy A and the given target. EVERYTHING else is identical
+        for problems 7 and 8: same seed (so the same starting weights), same patch positions, steps, batch,
+        learning rate and device; only the target differs."""
+        net = dn.build_denoiser(DENOISER_DEPTH, DENOISER_CHANNELS, TRAIN_SEED)     # a fresh initialization
+        report.say(f"Training {what}, {args.train_steps} steps on {device} (one '.' per step; a status line "
+                   "every 50 steps):", indent=2)
+        fit = dn.train_denoiser(net, noisy_a, target, args.train_steps, TRAIN_BATCH, TRAIN_PATCH,
+                                np.random.default_rng(TRAIN_SEED + 1), col_limit=split, lr=TRAIN_LR, device=device,
+                                progress=report.progress_dots(args.train_steps))
+        return net, fit
+
+    net, fit = train_copy(clean, f"{sup_name}, target = {clean_name}")
     losses = fit["losses"]
     mse_to_db = lambda mse: -10 * np.log10(mse / PSNR_PEAK ** 2)
     db_to_mse = lambda db: PSNR_PEAK ** 2 * 10 ** (-db / 10)
@@ -496,7 +509,7 @@ if __name__ == "__main__":
         losses, loss_png,
         f"Problem 7: {args.train_steps} steps, batch {TRAIN_BATCH}, {TRAIN_PATCH}x{TRAIN_PATCH} patches from the left "
         f"{TRAIN_FRACTION:.0%}, Adam lr {TRAIN_LR:g}, {fit['device']}\nnoise std {sigma_train:.5f} (4 x MAD sigma), "
-        "linear light", baseline=mse_train_noisy, baseline_label="no denoising (measured MSE of the noisy input)",
+        "linear light", references=[(mse_train_noisy, "no denoising (measured MSE of the noisy input)")],
         show=SHOW)
 
     report.banner("CHECK", "07a", "what the loss did")
@@ -505,7 +518,7 @@ if __name__ == "__main__":
         ["loss, first 10 steps (untrained)", f"{first:.3e}", f"{rms_dn(first):.1f}", f"{mse_to_db(first):.2f}"],
         [f"loss, last {min(50, len(losses))} steps (trained)", f"{last:.3e}", f"{rms_dn(last):.1f}", f"{mse_to_db(last):.2f}"],
         ["largest spike (loss / prior 25-step mean)", f"{dn.spike_ratio(losses):.2f}x", "", ""]])
-    report.say("MSE (the loss) = mean squared difference between the network's output and the clean image, in linear "
+    report.say("MSE (the loss) = mean squared difference between the network's output and the burst average (the clean image), in linear "
                "light where 1.0 = full scale. RMS = sqrt(MSE), a typical error size, here in digital numbers (DN). "
                "PSNR equivalent = -10 log10(MSE), so higher is better. 'No denoising' is the MSE of the noisy input "
                "itself, the loss of doing nothing; it equals the variance of the noise we added.", indent=2)
@@ -522,7 +535,7 @@ if __name__ == "__main__":
     psnr_hold_noisy, psnr_hold_net = dm.psnr(noisy_a[hold], clean[hold], PSNR_PEAK), dm.psnr(denoised, clean[hold], PSNR_PEAK)
     mse_hold_noisy, mse_hold_net = db_to_mse(psnr_hold_noisy), db_to_mse(psnr_hold_net)      # from the PSNRs
     report.banner("CHECK", "07b", f"held-out right {1 - TRAIN_FRACTION:.0%} of the frame (columns {split}-{clean.shape[1] - 1})")
-    report.table(["image", "MSE", "PSNR vs clean [dB]"], [
+    report.table(["image", "MSE", "PSNR vs burst average [dB]"], [
         ["noisy copy A (no denoising)", f"{mse_hold_noisy:.3e}", f"{psnr_hold_noisy:.2f}"],
         ["denoised by the trained network", f"{mse_hold_net:.3e}", f"{psnr_hold_net:.2f}"],
         ["improvement", f"{mse_hold_net / mse_hold_noisy:.0%} of the noise power left", f"{psnr_hold_net - psnr_hold_noisy:+.2f}"]])
@@ -537,12 +550,12 @@ if __name__ == "__main__":
         "harder region; compare more regions before concluding."), indent=2)
 
     crop_size = 256
-    r, c = bu.find_detail_crop(clean[hold], crop_size, margin)    # detail crop chosen inside the held-out region
+    crop_r, crop_c = bu.find_detail_crop(clean[hold], crop_size, margin)    # detail crop inside the held-out region
     fig2 = f"{OUTPUT_PATH}p{problem:02d}_noisy_denoised_clean.png"
     bf.plot_crop_panels([noisy_a[hold], denoised, clean[hold]],
-                        ["noisy copy A (input)", "denoised by the network", "clean (target)"], r, c, crop_size, fig2,
+                        ["noisy copy A (input)", "denoised by the network", f"{clean_name} (target)"], crop_r, crop_c, crop_size, fig2,
                         f"Problem 7: input, output and target in the held-out region (noise std {sigma_train:.4f})",
-                        window_from=2, diff_pairs=[(0, 2), (1, 2)], diff_labels=["noisy - clean", "denoised - clean"],
+                        window_from=2, diff_pairs=[(0, 2), (1, 2)], diff_labels=["noisy - burst average", "denoised - burst average"],
                         origin=(0, split), show=SHOW)
 
     report.banner("DELIVERABLE", f"{problem:02d}", "loss curve")
@@ -553,7 +566,7 @@ if __name__ == "__main__":
         ("optimizer", f"Adam, lr {TRAIN_LR:g}", f"(fresh init, seed {TRAIN_SEED}; {fit['seconds']:.0f} s on {fit['device']})"),
         ("noise std in the training data", f"{sigma_train:.5f}", f"linear light = {sigma_train * scale_dn:.1f} DN (4 x MAD)")], indent=4)
     print()
-    report.say("The loss is the mean squared error (MSE) between the network's output and the clean image, in linear "
+    report.say("The loss is the mean squared error (MSE) between the network's output and the burst average (the clean image), in linear "
                "light where 1.0 = full scale; RMS = sqrt(MSE) is a typical error size.", indent=4)
     report.key_values([
         ("loss, first 10 steps (untrained)", f"{first:.2e}", f"MSE, RMS = {rms_dn(first):.1f} DN"),
@@ -562,3 +575,69 @@ if __name__ == "__main__":
     report.say(f"The noise we added has std {sigma_train * scale_dn:.1f} DN, and doing nothing leaves exactly that "
                f"error. The trained loss is {last / mse_train_noisy:.0%} of it: {1 - last / mse_train_noisy:.0%} less "
                f"noise power, {mse_to_db(last) - mse_to_db(mse_train_noisy):.2f} dB better.", indent=4)
+
+    problem = 8
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 8: train a second copy the Noise2Noise way: same input (noisy copy A), target = the SECOND noisy copy
+    (B). Change nothing else. Plot the loss against step."""
+    net_n2n, fit_n2n = train_copy(noisy_b, f"{n2n_name}, target = noisy copy B")
+    losses_n2n = fit_n2n["losses"]
+    first_n, last_n = losses_n2n[:10].mean(), losses_n2n[-50:].mean()
+    mse_ab = np.mean((noisy_a[:, :split] - noisy_b[:, :split]) ** 2)       # doing nothing: input vs target, ~2 sigma^2
+    mse_floor = np.mean((noisy_b[:, :split] - clean[:, :split]) ** 2)      # a perfect denoiser: the target's own noise
+    loss_png8 = f"{OUTPUT_PATH}p{problem:02d}_loss_curve.png"
+    dnf.plot_loss_curve(
+        losses_n2n, loss_png8,
+        f"Problem 8 ({n2n_name}, target = noisy copy B): {args.train_steps} steps, batch {TRAIN_BATCH}, "
+        f"{TRAIN_PATCH}x{TRAIN_PATCH} patches from the left {TRAIN_FRACTION:.0%}, Adam lr {TRAIN_LR:g}, "
+        f"{fit_n2n['device']}\nnoise std {sigma_train:.5f} (4 x MAD sigma), linear light",
+        references=[(mse_ab, "no denoising (input vs target, measured)"),
+                    (mse_floor, "floor: the target's own noise (measured)")], show=SHOW)
+
+    report.banner("CHECK", "08a", f"what the {n2n_name} loss did")
+    report.table(["quantity", "MSE", "RMS [DN]", "PSNR equiv. [dB]"], [
+        ["no denoising (noisy A vs noisy B, measured)", f"{mse_ab:.3e}", f"{rms_dn(mse_ab):.1f}", f"{mse_to_db(mse_ab):.2f}"],
+        ["loss, first 10 steps (untrained)", f"{first_n:.3e}", f"{rms_dn(first_n):.1f}", f"{mse_to_db(first_n):.2f}"],
+        [f"loss, last {min(50, len(losses_n2n))} steps (trained)", f"{last_n:.3e}", f"{rms_dn(last_n):.1f}", f"{mse_to_db(last_n):.2f}"],
+        ["floor: a perfect denoiser (target's own noise)", f"{mse_floor:.3e}", f"{rms_dn(mse_floor):.1f}", f"{mse_to_db(mse_floor):.2f}"],
+        ["largest spike (loss / prior 25-step mean)", f"{dn.spike_ratio(losses_n2n):.2f}x", "", ""]])
+    report.say("The target here is noisy, so the loss cannot fall below the target's own noise power (the floor, "
+               "about sigma^2), and doing nothing scores about twice that (input noise plus target noise). "
+               "Noise2Noise works because that noise is independent of the input's, so the best guess is still the "
+               "clean image. The part of the loss above the floor estimates the network's error against the burst "
+               f"average: {last_n - mse_floor:.2e} here, against {last:.2e} for the supervised network of Problem 7 "
+               "(a difference of two noisy numbers, so only roughly comparable).", indent=2)
+
+    denoised_n2n = dn.denoise_image(net_n2n, noisy_a[hold], device)
+    psnr_hold_n2n = dm.psnr(denoised_n2n, clean[hold], PSNR_PEAK)
+    report.banner("CHECK", "08b", "both networks on the held-out right 30%, scored against the burst average")
+    report.table(["image", "MSE", "PSNR [dB]"], [
+        ["noisy copy A (no denoising)", f"{mse_hold_noisy:.3e}", f"{psnr_hold_noisy:.2f}"],
+        ["Problem 7: " + sup_name + " (target: burst average)", f"{mse_hold_net:.3e}", f"{psnr_hold_net:.2f}"],
+        ["Problem 8: " + n2n_name + "; target: noisy copy B", f"{db_to_mse(psnr_hold_n2n):.3e}", f"{psnr_hold_n2n:.2f}"],
+        ["self-supervised minus supervised", "", f"{psnr_hold_n2n - psnr_hold_net:+.2f}"]])
+    report.say("Scores are against the burst average, but the self-supervised network never saw it: its target was noisy "
+               "copy B, so no clean image is used in its training. One seed and one noise draw each, so a small "
+               "difference between the two networks is not evidence "
+               "that either method is better; the seed-to-seed spread was not measured.", indent=2)
+
+    fig8 = f"{OUTPUT_PATH}p{problem:02d}_supervised_vs_self_supervised.png"
+    bf.plot_crop_panels([denoised, denoised_n2n, clean[hold]],
+                        [f"Problem 7:\n{sup_name}", f"Problem 8:\n{n2n_name}", clean_name], crop_r, crop_c, crop_size, fig8,
+                        f"Problem 8: the two denoisers in the held-out region (noise std {sigma_train:.4f})",
+                        window_from=2, diff_pairs=[(0, 2), (1, 2), (1, 0)],
+                        diff_labels=[f"{sup_name} - burst average", f"{n2n_name} - burst average", f"{n2n_name} - {sup_name}"],
+                        origin=(0, split), show=SHOW)
+
+    report.banner("DELIVERABLE", f"{problem:02d}", "loss curve")
+    print(f"    loss curve                  {loss_png8}")
+    print(f"    both denoisers + diffs      {fig8}\n")
+    report.say("Identical to Problem 7 except the target: same starting weights (seed "
+               f"{TRAIN_SEED}), same patch positions, {args.train_steps} steps of batch {TRAIN_BATCH}, Adam lr "
+               f"{TRAIN_LR:g}, {fit_n2n['seconds']:.0f} s on {fit_n2n['device']}. Noise std "
+               f"{sigma_train:.5f} = {sigma_train * scale_dn:.1f} DN.", indent=4)
+    report.key_values([
+        ("loss, first 10 steps (untrained)", f"{first_n:.2e}", f"MSE, RMS = {rms_dn(first_n):.1f} DN"),
+        ("loss, last 50 steps (trained)", f"{last_n:.2e}", f"MSE, RMS = {rms_dn(last_n):.1f} DN"),
+        ("floor: the target's own noise", f"{mse_floor:.2e}", f"MSE, RMS = {rms_dn(mse_floor):.1f} DN"),
+        ("no denoising (noisy A vs noisy B)", f"{mse_ab:.2e}", f"MSE, RMS = {rms_dn(mse_ab):.1f} DN")], indent=4)
