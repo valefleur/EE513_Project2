@@ -270,3 +270,18 @@ def first_step_below(losses, level, window=25):
     avg = np.convolve(np.asarray(losses, float), np.ones(window) / window, mode="valid")
     below = np.flatnonzero(avg < level)
     return int(below[0]) + window if below.size else None      # avg[k] ends at step k + window (1-based)
+
+
+def paired_gap(losses_a, losses_b, last=50):
+    """Mean difference losses_a - losses_b over the last `last` steps, with its standard error.
+
+    The two runs must have used the same patch positions (same rng seed), so step k of each run
+    scored the SAME patches; the per-step difference then cancels most of the patch-to-patch
+    variation that makes single-step losses jumpy, and its spread is much smaller than the spread
+    of either loss. Standard error = standard deviation of the paired differences / sqrt(last)
+    (steps are treated as independent, which slightly understates it while the curves still drift).
+
+    Returns (mean_gap, standard_error).
+    """
+    d = (np.asarray(losses_a, float) - np.asarray(losses_b, float))[-last:]
+    return float(d.mean()), float(d.std(ddof=1) / np.sqrt(len(d)))

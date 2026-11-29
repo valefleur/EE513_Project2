@@ -641,3 +641,46 @@ if __name__ == "__main__":
         ("loss, last 50 steps (trained)", f"{last_n:.2e}", f"MSE, RMS = {rms_dn(last_n):.1f} DN"),
         ("floor: the target's own noise", f"{mse_floor:.2e}", f"MSE, RMS = {rms_dn(mse_floor):.1f} DN"),
         ("no denoising (noisy A vs noisy B)", f"{mse_ab:.2e}", f"MSE, RMS = {rms_dn(mse_ab):.1f} DN")], indent=4)
+
+    problem = 9
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 9: the two losses settle at different levels. Say why, give the number the gap should equal, then
+    check it."""
+    gap_predicted = sigma_train ** 2                       # variance of the noise in the self-supervised target
+    gap, gap_se = dn.paired_gap(losses_n2n, losses)        # same patches in both runs, so steps pair up
+    shifted_name = f"{n2n_name} minus predicted gap"
+    gap_png = f"{OUTPUT_PATH}p{problem:02d}_loss_gap.png"
+    dnf.plot_loss_curve(
+        {sup_name: losses, n2n_name: losses_n2n, shifted_name: losses_n2n - gap_predicted}, gap_png,
+        f"Problem 9: both losses; the dashed curve is the self-supervised loss minus sigma^2 = {gap_predicted:.2e}",
+        references=[(gap_predicted, "predicted gap: sigma^2 (noise variance of the target)")],
+        dashed=(shifted_name,), show=SHOW)
+
+    report.banner("CHECK", "09a", "the gap between the two settled losses")
+    report.table(["quantity", "MSE (linear light)", "sqrt(MSE) [DN]"], [
+        ["supervised loss, last 50 steps", f"{last:.3e}", f"{rms_dn(last):.1f}"],
+        ["self-supervised loss, last 50 steps", f"{last_n:.3e}", f"{rms_dn(last_n):.1f}"],
+        ["measured gap (per-step, same patches)", f"{gap:.3e} {report.PM} {gap_se:.1e}", f"{rms_dn(gap):.1f}"],
+        ["predicted gap: sigma^2 = (4 x MAD sigma)^2", f"{gap_predicted:.3e}", f"{rms_dn(gap_predicted):.1f}"],
+        ["noise variance actually in copy B (measured)", f"{mse_floor:.3e}", f"{rms_dn(mse_floor):.1f}"],
+        ["measured gap / predicted gap", f"{gap / gap_predicted:.3f}", ""]])
+    report.say("The last column is the square root, which turns each variance back into a noise std in DN: the gap is "
+               "the variance of noise with the same std we added. The predicted number is exact for this setup (we "
+               "chose sigma); the realized variance of copy B differs from it only by sampling error. Both networks "
+               "started from the same weights and saw the same patches, so each step's two losses pair up.", indent=2)
+
+    sentence = ("The self-supervised loss settles higher because its target is the burst average plus independent "
+                "noise, so even a perfect denoiser leaves an error equal to the target's noise variance sigma^2 that no "
+                "network can remove, while the supervised target carries no such noise; the gap should therefore equal "
+                "sigma^2.")
+    agree = abs(gap / gap_predicted - 1)
+    report.banner("DELIVERABLE", f"{problem:02d}", "why the losses settle at different levels")
+    report.say("Draft sentence for the write-up (edit in your own words): " + sentence, indent=4, hang=4)
+    report.key_values([
+        ("predicted gap: sigma^2", f"{gap_predicted:.3e}", f"(noise std {sigma_train:.5f} = {sigma_train * scale_dn:.1f} DN, squared)"),
+        ("measured gap", f"{gap:.3e} {report.PM} {gap_se:.1e}", f"({gap / gap_predicted:.1%} of predicted)")], indent=4)
+    report.say((f"The measured gap agrees with the prediction to within {agree:.1%}." if agree < 0.1 else
+                f"The measured gap differs from the prediction by {agree:.1%}; check whether both networks had settled "
+                "(look at the curves) before blaming the theory.") +
+               f" Figure: {gap_png} (the dashed curve, the self-supervised loss minus sigma^2, should sit on the "
+               "supervised curve).", indent=4)

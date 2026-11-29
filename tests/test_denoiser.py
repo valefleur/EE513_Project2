@@ -212,3 +212,23 @@ def test_noise2noise_loss_has_a_floor_at_the_target_noise_yet_still_denoises_lik
     noisy_mse = np.mean((noisy_a[:, split:] - clean[:, split:]) ** 2)
     assert results["n2n"][1] < 0.6 * noisy_mse and results["clean"][1] < 0.6 * noisy_mse     # both denoise held-out pixels
     assert results["n2n"][1] < 2.0 * results["clean"][1]                         # and Noise2Noise is comparable
+    assert results["n2n"][0] - results["clean"][0] == pytest.approx(sigma ** 2, rel=0.15)   # the gap IS the noise variance
+
+
+def test_paired_gap_recovers_a_constant_offset_and_its_standard_error():
+    rng = np.random.default_rng(0)
+    base = np.linspace(1.0, 0.1, 300)
+    a = base + 0.02 + 0.001 * rng.standard_normal(300)                         # run a sits 0.02 above run b
+    b = base + 0.001 * rng.standard_normal(300)
+    gap, se = dn.paired_gap(a, b, last=100)
+    assert gap == pytest.approx(0.02, abs=4 * se) and se == pytest.approx(0.0014 / 10, rel=0.3)   # sd 0.0014 / sqrt(100)
+    assert dn.paired_gap(a, a)[0] == 0.0
+
+
+def test_plot_loss_curve_accepts_several_runs_with_a_dashed_shifted_curve(tmp_path):
+    import my_library.denoiser_figures as dnf
+    a = np.linspace(1, 0.2, 120) + 0.3
+    p = tmp_path / "gap.png"
+    dnf.plot_loss_curve({"a": a, "b": a - 0.3, "a shifted": a - 0.3}, str(p), "t",
+                        references=[(0.3, "gap")], dashed=("a shifted",), smooth=10)
+    assert p.stat().st_size > 1_000
