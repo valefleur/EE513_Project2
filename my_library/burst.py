@@ -506,3 +506,52 @@ def random_crop_corners(shape, n, size, rng, margin=0, max_tries=100_000):
             if len(corners) == n:
                 return corners
     raise ValueError(f"could not place {n} non-overlapping {size} x {size} crops in {shape}")
+
+
+def correlated_noise(shape, std, smooth_sigma, rng):
+    """Spatially correlated noise: Gaussian white noise smoothed with a Gaussian of `smooth_sigma` pixels, then
+    rescaled so its standard deviation is exactly `std`.
+
+    Math: smoothing white noise with a kernel k gives noise whose neighbors are correlated; for a Gaussian
+    kernel of standard deviation s the autocorrelation at distance d is exp(-d^2 / (4 s^2)), e.g. 0.78 between
+    adjacent pixels for s = 1. Smoothing also lowers the variance (by the sum of squared kernel weights), which
+    the rescaling restores, so the field has the same noise POWER as white noise of that std but is concentrated
+    at low spatial frequencies, where image structure lives.
+
+    Parameters
+    ----------
+    shape : (H, W). std : target standard deviation (sample std of the returned field).
+    smooth_sigma : Gaussian smoothing in pixels (cv2.GaussianBlur, reflected borders). rng : numpy Generator.
+
+    Returns (H, W) float64 array with mean ~0 and sample std = std.
+    """
+    field = cv2.GaussianBlur(rng.standard_normal(shape), (0, 0), smooth_sigma, borderType=cv2.BORDER_REFLECT)
+    return field / field.std() * std
+
+
+def variance_by_brightness(residual, brightness, n_bins=4):
+    """Noise variance of `residual` within equal-count brightness bins (darkest to brightest).
+
+    Shot noise makes the variance of a pixel grow in proportion to its brightness, so a flat white-noise
+    model (the same variance everywhere) is wrong for a real frame. Pixels are binned by `brightness`
+    (e.g. the clean image) into `n_bins` bins with equal pixel counts.
+
+    Returns (mean_brightness, variance), each an (n_bins,) array.
+    """
+    order = np.argsort(brightness.ravel())
+    chunks = np.array_split(order, n_bins)
+    res, br = residual.ravel(), brightness.ravel()
+    return (np.array([br[c].mean() for c in chunks]), np.array([res[c].var(ddof=1) for c in chunks]))
+
+
+def leave_one_out_mean(average, frame, n_frames):
+    """Mean of the other n_frames - 1 frames, from the mean of all n_frames and the left-out frame.
+
+    Math: average = (frame + sum of the others) / N, so sum of the others = N average - frame and
+        leave_one_out = (N average - frame) / (N - 1).
+    No pass over the burst is needed. Scoring a frame against this reference removes the noise the frame
+    shares with the full average (weight 1/N): with white noise of std s per frame, the residual of the frame
+    against the full average has variance s^2 (1 - 1/N), against the leave-one-out mean s^2 N / (N - 1),
+    so the PSNR against the independent reference is LOWER by 20 log10(N / (N - 1)) dB (0.45 dB for N = 20).
+    """
+    return (n_frames * np.asarray(average, np.float64) - np.asarray(frame, np.float64)) / (n_frames - 1)

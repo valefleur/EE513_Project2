@@ -259,6 +259,9 @@ def spike_ratio(losses, window=25):
     step's loss was double its recent average.
     """
     losses = np.asarray(losses, float)
+    if len(losses) < 4:
+        return float("nan")                                                     # too short to say anything
+    window = min(window, len(losses) // 2)                                      # a quick run shorter than the window
     prev = np.convolve(losses, np.ones(window) / window, mode="valid")[:-1]    # mean of the window before each step
     return float(np.max(losses[window:] / prev))
 
@@ -323,3 +326,22 @@ def fresh_noise_scores(net, clean, corner, size, sigma, n_draws, rng, pad=16, pe
         den = denoise_image(net, window + rng.normal(0.0, sigma, window.shape), device)
         scores.append(dm.psnr(den[pad:-pad, pad:-pad], window[pad:-pad, pad:-pad], peak))
     return scores
+
+
+def score_denoisers(nets, noisy, clean, device="cpu", peak=1.0):
+    """Run each network on `noisy` and score input and outputs against `clean` (PSNR in dB, no clipping).
+
+    Parameters
+    ----------
+    nets : dict name -> trained network. noisy, clean : (H, W) arrays of the same shape.
+    device : torch device. peak : PSNR peak.
+
+    Returns
+    -------
+    (psnr_in, results) : the PSNR of `noisy`, and a dict name -> (output image, PSNR of the output).
+    """
+    results = {}
+    for name, net in nets.items():
+        out = denoise_image(net, noisy, device)
+        results[name] = (out, dm.psnr(out, clean, peak))
+    return dm.psnr(noisy, clean, peak), results

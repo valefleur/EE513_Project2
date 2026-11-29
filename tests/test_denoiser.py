@@ -257,3 +257,28 @@ def test_fresh_noise_scores_are_reproducible_and_vary_between_draws():
     assert a == b and len(set(a)) == 4
     with pytest.raises(ValueError):
         dn.fresh_noise_scores(net, clean, (5, 40), 32, 0.05, 2, np.random.default_rng(1))     # too close to the edge
+
+
+def test_score_denoisers_matches_the_analytic_input_psnr_and_the_identity_for_zero_weight_nets():
+    nets = {}
+    for name in ("a", "b"):
+        net = dn.SmallDnCNN(3, 4)
+        with torch.no_grad():
+            for p in net.parameters():
+                p.zero_()
+        nets[name] = net
+    clean = _smooth_image((80, 90))
+    noisy = clean + 0.05 * np.random.default_rng(0).standard_normal(clean.shape)
+    p_in, res = dn.score_denoisers(nets, noisy, clean)
+    assert p_in == pytest.approx(20 * np.log10(1 / 0.05), abs=0.1)
+    for name, (out, p_out) in res.items():
+        assert out.shape == clean.shape and p_out == pytest.approx(p_in, abs=1e-5)       # zero weights: output = input
+
+
+def test_spike_ratio_handles_runs_shorter_than_its_window():
+    """A 20-step quick run is shorter than the default 25-step window; it must still return a sensible number."""
+    short = np.full(20, 0.01)
+    assert dn.spike_ratio(short) == pytest.approx(1.0)
+    short[15] = 0.04
+    assert dn.spike_ratio(short) == pytest.approx(4.0, rel=0.05)
+    assert np.isnan(dn.spike_ratio([0.1, 0.1]))

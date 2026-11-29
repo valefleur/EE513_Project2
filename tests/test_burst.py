@@ -484,3 +484,46 @@ def test_random_crop_corners_raise_when_the_crops_cannot_fit():
         bu.random_crop_corners((100, 100), 5, 64, np.random.default_rng(0))      # 5 crops of 64 cannot tile 100 x 100
     with pytest.raises(ValueError):
         bu.random_crop_corners((50, 50), 1, 64, np.random.default_rng(0))
+
+
+def test_correlated_noise_has_the_requested_std_and_the_analytic_neighbor_correlation():
+    """Analytic: Gaussian-smoothed white noise has autocorrelation = (kernel autocorrelation); known-good: the repo's
+    noise_measurement.neighbor_correlation on the field."""
+    import my_library.noise_measurement as nm
+    field = bu.correlated_noise((700, 800), 0.03, 1.0, np.random.default_rng(0))
+    assert field.std() == pytest.approx(0.03, rel=1e-9) and abs(field.mean()) < 5e-4
+    k = cv2.getGaussianKernel(7, 1.0).ravel()                              # the 7-tap kernel cv2 uses for sigma = 1
+    discrete = float(np.sum(k[:-1] * k[1:]) / np.sum(k * k))               # lag-1 autocorrelation of that kernel
+    rho_x, rho_y = nm.neighbor_correlation(field)
+    assert rho_x == pytest.approx(discrete, abs=0.01) and rho_y == pytest.approx(discrete, abs=0.01)
+    assert discrete == pytest.approx(np.exp(-0.25), abs=0.02)              # the Gaussian formula exp(-d^2 / 4 s^2)
+    white = np.random.default_rng(1).standard_normal((700, 800))
+    assert abs(nm.neighbor_correlation(white)[0]) < 0.01                   # white noise: uncorrelated
+    assert np.array_equal(field, bu.correlated_noise((700, 800), 0.03, 1.0, np.random.default_rng(0)))
+
+
+def test_variance_by_brightness_recovers_shot_noise_that_grows_with_brightness():
+    rng = np.random.default_rng(2)
+    bright = np.tile(np.linspace(0.05, 0.9, 400), (300, 1))
+    resid = rng.standard_normal(bright.shape) * np.sqrt(0.002 * bright)       # variance = 0.002 x brightness
+    mean_b, var = bu.variance_by_brightness(resid, bright, 4)
+    assert np.all(np.diff(var) > 0)                                           # darkest to brightest: rising
+    assert np.allclose(var, 0.002 * mean_b, rtol=0.05)
+    assert bu.variance_by_brightness(rng.standard_normal((100, 100)), bright[:100, :100], 4)[1].std() < 0.05  # flat white
+
+
+def test_leave_one_out_mean_equals_the_mean_of_the_other_frames_and_shifts_psnr_as_predicted():
+    rng = np.random.default_rng(0)
+    n, sigma = 20, 0.02
+    scene = _scene(40, (200, 250)).astype(np.float64)
+    frames = scene + sigma * rng.standard_normal((n,) + scene.shape)
+    avg = frames.mean(axis=0)
+    loo = bu.leave_one_out_mean(avg, frames[3], n)
+    assert np.allclose(loo, np.delete(frames, 3, axis=0).mean(axis=0), atol=1e-12)          # the exact identity
+    # Analytic residual stds of the frame's noise: vs the full average s sqrt(1 - 1/N), vs leave-one-out s sqrt(N / (N - 1)).
+    res_avg, res_loo = frames[3] - avg, frames[3] - loo
+    assert res_avg.std() == pytest.approx(sigma * np.sqrt(1 - 1 / n), rel=0.01)
+    assert res_loo.std() == pytest.approx(sigma * np.sqrt(n / (n - 1)), rel=0.01)
+    import my_library.demosaic as dm
+    shift = dm.psnr(frames[3], loo, 1.0) - dm.psnr(frames[3], avg, 1.0)
+    assert shift == pytest.approx(-20 * np.log10(n / (n - 1)), abs=0.03)                    # about -0.446 dB

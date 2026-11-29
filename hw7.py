@@ -25,6 +25,7 @@ import my_library.denoiser as dn
 import my_library.denoiser_figures as dnf
 import my_library.image_metadata as im
 import my_library.latex_formatter as lf
+import my_library.noise_measurement as nm
 import my_library.report as report
 from my_library.camera_specs import IPHONE_16_PRO_MAX as cam_spec
 
@@ -48,6 +49,7 @@ TRAIN_SEED_2 = 2026         # problem 11: a different seed for the network's wei
 PSNR_PEAK = 1.0             # linear light normalized so black = 0 and saturation = 1
 EVAL_SEED = 12              # problem 12: which crops, and which fresh noise draws
 EVAL_CROP, N_CROPS, N_DRAWS = 128, 8, 5     # problem 12: 128 x 128 crops; 8 random crops; 5 noise draws of one crop
+CORR_SMOOTH_SIGMA = 1.0     # problem 14: smooth the white noise with a 1-pixel Gaussian
 DENOISER_DEPTH = 6          # problem 6: six 3 x 3 convolution layers (lecture 11's stack)...
 DENOISER_CHANNELS = 32      # ...with 32 channels
 TRAIN_STEPS = 800           # problem 7: 800 steps of batch 16 (override with --train-steps for a quick run)
@@ -847,3 +849,169 @@ if __name__ == "__main__":
                f"{report.PM} is the sample standard deviation, not the standard error of the mean "
                f"({sd_crops / np.sqrt(N_CROPS):.3f} dB and {sd_draws / np.sqrt(N_DRAWS):.3f} dB). Scored with seed "
                f"{TRAIN_SEED}'s network; fresh noise uses seed {EVAL_SEED + 1}.", indent=4)
+
+    problem = 14
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 14: make a correlated noise field (white Gaussian noise smoothed with a 1-pixel Gaussian, rescaled to the std
+    we trained at), add it to the clean image and run the same network. Report the PSNR going in and coming out."""
+    nets = {n2n_name: net_n2n, sup_name: net}                # the self-supervised network is the headline (Part 3)
+    field = bu.correlated_noise(clean_hold.shape, sigma_train, CORR_SMOOTH_SIGMA, np.random.default_rng(EVAL_SEED + 2))
+    psnr_in_corr, res_corr = dn.score_denoisers(nets, clean_hold + field, clean_hold, device, PSNR_PEAK)
+    rho_white = nm.neighbor_correlation(noisy_a[hold] - clean_hold)         # the white noise of items 5-12, same region
+    rho_corr = nm.neighbor_correlation(field)
+
+    report.banner("CHECK", "14a", "is the noise field what we meant to make?")
+    report.table(["noise", "std [DN]", "lag-1 rows", "lag-1 cols"], [
+        ["white (items 5-12)", f"{rms_dn(mse_hold_noisy):.1f}", f"{rho_white[0]:+.3f}", f"{rho_white[1]:+.3f}"],
+        ["smoothed with a 1-pixel Gaussian", f"{field.std() * scale_dn:.1f}", f"{rho_corr[0]:+.3f}", f"{rho_corr[1]:+.3f}"],
+        ["predicted for the smoothed field", f"{sigma_train * scale_dn:.1f}", f"{np.exp(-1 / (4 * CORR_SMOOTH_SIGMA ** 2)):+.3f}",
+         f"{np.exp(-1 / (4 * CORR_SMOOTH_SIGMA ** 2)):+.3f}"]], indent=4)
+    report.say("lag-1 = correlation between neighboring pixels along rows / down columns. Same noise power (std) as the "
+               "training noise, but neighboring pixels now move together: the smoothing "
+               "puts the noise at low spatial frequencies, where real image structure lives. Predicted lag-1 correlation "
+               "of Gaussian-smoothed white noise = exp(-d^2 / (4 s^2)) for distance d = 1 and smoothing s = 1 pixel.", indent=2)
+
+    gain = lambda p_in, p_out: f"{p_out - p_in:+.2f}"
+    psnr_header = ["noise (all PSNR in dB)", "in", "out: self-sup.", "out: supervised", "self-sup. gain"]
+
+    def psnr_row(label, p_in, outs):
+        """One table row: PSNR going in, out of each network, and the self-supervised gain (all dB)."""
+        return [label, f"{p_in:.2f}", f"{outs[n2n_name]:.2f}", f"{outs[sup_name]:.2f}", gain(p_in, outs[n2n_name])]
+
+    def psnr_latex(rows, caption, label, path):
+        """Write and print a LaTeX version of a PSNR table (same rows as the printed table, fit to a letter page)."""
+        latex = lf.generate_table(
+            [[r[k] for r in rows] for k in range(5)],
+            ["Noise", "In", "Out: self-supervised", "Out: supervised", "Self-supervised gain"],
+            caption=textwrap.fill(caption, width=88, break_on_hyphens=False), output_path=path, VERBOSE=False,
+            align="lrrrr", label=label, fit_to_page=True)
+        print()
+        report.say(f"LaTeX table saved to {path}", indent=2)
+
+    pct = lf.latex_escape(f"{1 - TRAIN_FRACTION:.0%}")           # a bare % would start a LaTeX comment
+    scored_on = (f"on the held-out right {pct} of the frame (columns {split}--{clean.shape[1] - 1}), against the "
+                 f"{clean_name}, peak {PSNR_PEAK:g}, unclipped. Each entry has a sampling error of about "
+                 f"{psnr_hold_stat:.3f} dB; one seed and one noise draw per network.")
+    rows14 = [psnr_row("white (item 10)", psnr_hold_noisy, {n2n_name: psnr_hold_n2n, sup_name: psnr_hold_net}),
+              psnr_row("correlated (this problem)", psnr_in_corr, {k: v[1] for k, v in res_corr.items()})]
+    report.banner("CHECK", "14b", "white vs correlated noise of the same std, held-out region")
+    report.table(psnr_header, rows14, indent=4)
+    psnr_latex(rows14, "PSNR (dB) of the self-supervised (Noise2Noise) and supervised networks "
+               "on white Gaussian noise (item 10) and on noise of the same standard deviation smoothed with a 1-pixel "
+               "Gaussian (item 14), " + scored_on, "tab:hw7_corr_noise", f"{OUTPUT_PATH}p14_psnr_table.tex")
+
+    fig14 = f"{OUTPUT_PATH}p{problem:02d}_correlated_noise.png"
+    bf.plot_crop_panels([clean_hold + field, res_corr[n2n_name][0], clean_hold],
+                        ["noisy: correlated noise", f"denoised: {n2n_name}", clean_name], crop_r, crop_c, crop_size, fig14,
+                        f"Problem 14: correlated noise, std {sigma_train:.4f}", window_from=2, diff_pairs=[(0, 2), (1, 2)],
+                        diff_labels=["noisy - burst average", "denoised - burst average"], origin=(0, split), show=SHOW)
+
+    report.banner("DELIVERABLE", f"{problem:02d}", "PSNR in and out for correlated noise")
+    report.key_values([
+        ("PSNR going in", report.pm(psnr_in_corr, psnr_hold_stat, 3), "dB"),
+        ("PSNR coming out (self-supervised)", report.pm(res_corr[n2n_name][1], psnr_hold_stat, 3),
+         f"dB  ({res_corr[n2n_name][1] - psnr_in_corr:+.2f}; white noise: {psnr_hold_n2n - psnr_hold_noisy:+.2f})")], indent=4)
+    report.say(f"Scored on the held-out region against the {clean_name}, peak {PSNR_PEAK:g}, no clipping; the supervised "
+               f"network gets {res_corr[sup_name][1]:.2f} dB. Figure: {fig14}.", indent=4)
+
+    problem = 15
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 15: run the network on one real raw frame of the burst and score it against the same clean image. It does
+    much less than item 10 suggests; two separate reasons."""
+    chosen = 0      # The real frame to be denoised
+    real = stack[chosen][hold]          # the raw frame; frame 0 is the alignment reference (exactly in the average's coordinates)
+    resid_real = real - clean_hold
+    sigma_real = resid_real.std()
+    psnr_in_real, res_real = dn.score_denoisers(nets, real, clean_hold, device, PSNR_PEAK)
+    # Control that separates the reasons: WHITE Gaussian noise at the real frame's std (level mismatch only).
+    white_real = clean_hold + np.random.default_rng(EVAL_SEED + 3).normal(0.0, sigma_real, clean_hold.shape)
+    psnr_in_wr, res_wr = dn.score_denoisers(nets, white_real, clean_hold, device, PSNR_PEAK)
+
+    shape_rows, shape_stats = [], {}
+    for name, resid in (("white, training level (item 10)", noisy_a[hold] - clean_hold),
+                        ("white, at the real frame's level", white_real - clean_hold),
+                        (f"real raw frame {chosen} minus burst average", resid_real)):
+        _, var_b = bu.variance_by_brightness(resid, clean_hold, 4)
+        rho = nm.neighbor_correlation(resid)
+        shape_stats[name] = (var_b[-1] / var_b[0], rho)
+        shape_rows.append([name, f"{resid.std() * scale_dn:.1f}", f"{var_b[-1] / var_b[0]:.2f}x", f"{rho[0]:+.3f}", f"{rho[1]:+.3f}"])
+    report.banner("CHECK", "15a", "what the real noise looks like next to the simulated noise")
+    report.table(["noise", "std [DN]", "var. brightest/darkest", "lag-1 rows", "lag-1 cols"],
+                 shape_rows, indent=4)
+    report.say(f"var. brightest/darkest = noise variance in the brightest quarter of the image over the darkest quarter; "
+               f"1.00x = the same variance at every brightness (white Gaussian noise). lag-1 = neighbor correlation "
+               f"along rows / down columns. Brightness is "
+               f"taken from the {clean_name}. Frame {chosen} is part of that average (weight 1/{n_frames}), so its residual "
+               f"slightly understates the frame's own noise (by about {1 - np.sqrt(1 - 1 / n_frames):.1%}).", indent=2)
+
+    rows15 = [psnr_row("white, training level (item 10)", psnr_hold_noisy, {n2n_name: psnr_hold_n2n, sup_name: psnr_hold_net}),
+              psnr_row("white, at the real level", psnr_in_wr, {k: v[1] for k, v in res_wr.items()}),
+              psnr_row(f"real raw frame {chosen}", psnr_in_real, {k: v[1] for k, v in res_real.items()})]
+    report.banner("CHECK", "15b", "the network on simulated and real noise, held-out region")
+    report.table(psnr_header, rows15, indent=4)
+    psnr_latex(rows15, "PSNR (dB) of the self-supervised (Noise2Noise) and supervised networks on white Gaussian noise at the "
+               "training level (item 10), white Gaussian noise at the real frame's standard deviation (control), and "
+               f"real raw frame {chosen} of the burst, " + scored_on, "tab:hw7_real_frame", f"{OUTPUT_PATH}p15_psnr_table.tex")
+
+    fig15 = f"{OUTPUT_PATH}p{problem:02d}_real_frame.png"
+    bf.plot_crop_panels([real, res_real[n2n_name][0], clean_hold],
+                        [f"real raw frame {chosen}", f"denoised: {n2n_name}", clean_name], crop_r, crop_c, crop_size, fig15,
+                        "Problem 15: a real raw frame through the network", window_from=2, diff_pairs=[(0, 2), (1, 2)],
+                        diff_labels=["real frame - burst average", "denoised - burst average"], origin=(0, split), show=SHOW)
+
+    other = n_frames // 2                                    # a second frame, to compare with the chosen one
+    loo_rows, gains15c, in_loo, in_avg = [], [], [], []
+    for k in (chosen, other):
+        frame_k = aligned[k][hold]                           # in the burst average's coordinates (frame 0: the raw frame)
+        p_in_k, out_k = dn.score_denoisers({n2n_name: net_n2n}, frame_k, clean_hold, device, PSNR_PEAK)
+        out_img, p_out_k = out_k[n2n_name]
+        loo = bu.leave_one_out_mean(clean_hold, frame_k, n_frames)       # the average of the OTHER frames
+        p_in_l, p_out_l = dm.psnr(frame_k, loo, PSNR_PEAK), dm.psnr(out_img, loo, PSNR_PEAK)
+        for ref, pi, po in (("burst average", p_in_k, p_out_k), ("average of the other frames", p_in_l, p_out_l)):
+            loo_rows.append([f"frame {k} vs {ref}", f"{pi:.2f}", f"{po:.2f}", f"{po - pi:+.2f}"])
+            gains15c.append(po - pi)
+        in_avg.append(p_in_k)
+        in_loo.append(p_in_l)
+    report.banner("CHECK", "15c", "does the choice of frame, or of reference, matter?")
+    report.table(["real frame vs reference (PSNR in dB)", "in", "out", "gain"], loo_rows, indent=4, left=(0,))
+    report.say(f"The network never saw any raw frame as an input or its right 30% in training; it trained on the {clean_name} "
+               f"plus synthetic noise, and every frame contributes 1/{n_frames} to that average. A frame scored against the "
+               "full average shares that 1/N of its own noise with the reference; scoring against the average of the OTHER "
+               f"frames removes the sharing, and should lower the 'in' PSNR by 20 log10(N/(N-1)) = "
+               f"{20 * np.log10(n_frames / (n_frames - 1)):.2f} dB (measured: "
+               f"{np.mean(in_avg) - np.mean(in_loo):.2f} dB). Frame {other} is resampled into the average's coordinates "
+               f"(a shift of under a pixel), which lowers its noise by a few percent; "
+               + ("frame 0, the alignment reference, is not resampled. " if chosen == 0 else
+                  f"frame {chosen} is resampled the same way. ") + f"The gains agree to within {max(gains15c) - min(gains15c):.2f} dB across "
+               "all four rows.", indent=2)
+
+    d_item10, d_wr, d_real = (psnr_hold_n2n - psnr_hold_noisy, res_wr[n2n_name][1] - psnr_in_wr,
+                              res_real[n2n_name][1] - psnr_in_real)
+    q, (rx, ry) = shape_stats[f"real raw frame {chosen} minus burst average"]
+    shape_clause = ((f"its variance rises {q:.1f}x from the darkest to the brightest quarter of the image (shot noise)"
+                     if q > 1.3 else "its variance is nearly flat across brightness") + " and " +
+                    (f"neighboring pixels are correlated (lag-1 correlation {rx:+.2f} along rows, {ry:+.2f} down columns)"
+                     if max(abs(rx), abs(ry)) > 0.05 else "neighboring pixels are nearly uncorrelated"))
+    sentence1 = (f"The network was trained on noise {sigma_train / sigma_real:.1f}x stronger than the real frame's "
+                 f"({sigma_train * scale_dn:.0f} DN against {sigma_real * scale_dn:.0f} DN), so on weakly noisy input it "
+                 f"also removes real detail: even on white Gaussian noise at the real level it changes the PSNR by only "
+                 f"{d_wr:+.2f} dB, against {d_item10:+.2f} dB at the training level.")
+    white_like = q <= 1.3 and max(abs(rx), abs(ry)) <= 0.05
+    if white_like:
+        sentence2 = (f"The real noise here is close to white and uniform (variance ratio {q:.2f}x, lag-1 correlation "
+                     f"{rx:+.2f} and {ry:+.2f}), so its shape does not explain the shortfall; before claiming a second reason, "
+                     "look for what else differs between a real frame and simulated noise (for example misalignment or "
+                     "brightness drift against the burst average).")
+    else:
+        sentence2 = (f"The real noise is also not the white, uniform Gaussian noise it learned: {shape_clause}, so the real "
+                     f"frame changes by {d_real:+.2f} dB, {'less than' if d_real < d_wr - 0.05 else 'about the same as'} the "
+                     f"{d_wr:+.2f} dB for white noise of the same std.")
+    report.banner("DELIVERABLE", f"{problem:02d}", "a real raw frame through the network")
+    report.key_values([
+        (f"PSNR going in (real frame {chosen})", report.pm(psnr_in_real, psnr_hold_stat, 3), "dB"),
+        ("PSNR coming out (self-supervised)", report.pm(res_real[n2n_name][1], psnr_hold_stat, 3),
+         f"dB  ({d_real:+.2f}; item 10 white noise: {d_item10:+.2f})")], indent=4)
+    report.say("Draft sentences for the write-up (edit in your own words, and check them against CHECK 15a and 15b): "
+               + sentence1 + " " + sentence2, indent=4, hang=4)
+    report.say(f"Scored against the same {clean_name}, held-out region, peak {PSNR_PEAK:g}, no clipping. Figure: {fig15}.",
+               indent=4)
