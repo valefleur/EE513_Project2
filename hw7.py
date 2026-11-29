@@ -44,6 +44,7 @@ BLACK_LEVEL_DN = 527.45       # Measured in Project 1
 SHOW = False
 TRAIN_NOISE_FACTOR = 4      # problem 5: training noise std = 4 x the robust (MAD) estimate from problem 4
 TRAIN_SEED = 513            # fixed seed so the noisy copies are reproducible
+TRAIN_SEED_2 = 2026         # problem 11: a different seed for the network's weights and patch order (same data)
 PSNR_PEAK = 1.0             # linear light normalized so black = 0 and saturation = 1
 DENOISER_DEPTH = 6          # problem 6: six 3 x 3 convolution layers (lecture 11's stack)...
 DENOISER_CHANNELS = 32      # ...with 32 channels
@@ -485,15 +486,16 @@ if __name__ == "__main__":
     error. Plot the loss against step."""
     split = int(TRAIN_FRACTION * clean.shape[1])          # columns [0, split) train; [split, W) are held out
 
-    def train_copy(target, what):
+    def train_copy(target, what, seed=TRAIN_SEED):
         """Train a fresh network on input = noisy copy A and the given target. EVERYTHING else is identical
         for problems 7 and 8: same seed (so the same starting weights), same patch positions, steps, batch,
-        learning rate and device; only the target differs."""
-        net = dn.build_denoiser(DENOISER_DEPTH, DENOISER_CHANNELS, TRAIN_SEED)     # a fresh initialization
+        learning rate and device; only the target differs. `seed` sets the starting weights and the patch
+        order (not the data: the noisy copies are fixed); problem 11 trains again with a different seed."""
+        net = dn.build_denoiser(DENOISER_DEPTH, DENOISER_CHANNELS, seed)           # a fresh initialization
         report.say(f"Training {what}, {args.train_steps} steps on {device} (one '.' per step; a status line "
                    "every 50 steps):", indent=2)
         fit = dn.train_denoiser(net, noisy_a, target, args.train_steps, TRAIN_BATCH, TRAIN_PATCH,
-                                np.random.default_rng(TRAIN_SEED + 1), col_limit=split, lr=TRAIN_LR, device=device,
+                                np.random.default_rng(seed + 1), col_limit=split, lr=TRAIN_LR, device=device,
                                 progress=report.progress_dots(args.train_steps))
         return net, fit
 
@@ -730,3 +732,59 @@ if __name__ == "__main__":
     print()
     report.say(f"LaTeX table for the write-up (needs \\usepackage{{graphicx}}); saved to {tex10}", indent=2)
 
+
+    problem = 11
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 11: train the Noise2Noise network again from a different random seed (nothing else changes: same noisy
+    copies, same target, steps, batch, learning rate), score it the same way, and compare the seed-to-seed gap with
+    the gap between the two methods found in item 10."""
+    net_n2n_2, fit_n2n_2 = train_copy(noisy_b, f"{n2n_name}, target = noisy copy B, seed {TRAIN_SEED_2}", seed=TRAIN_SEED_2)
+    last_n_2 = fit_n2n_2["losses"][-50:].mean()
+    denoised_n2n_2 = dn.denoise_image(net_n2n_2, noisy_a[hold], device)
+    psnr_hold_n2n_2 = dm.psnr(denoised_n2n_2, clean[hold], PSNR_PEAK)           # scored exactly like problems 7, 8, 10
+
+    gap_methods = psnr_hold_n2n - psnr_hold_net            # item 10: self-supervised minus supervised, same seed
+    gap_seeds = psnr_hold_n2n_2 - psnr_hold_n2n            # this problem: the same method, a different seed
+    report.banner("CHECK", "11a", "all scores on the held-out right 30%, against the burst average")
+    report.table(["network", "seed", "PSNR [dB]", "settled loss"], [
+        ["noisy copy A (no denoising)", "-", report.pm(psnr_hold_noisy, psnr_hold_stat, 3), "-"],
+        [f"{sup_name}", str(TRAIN_SEED), report.pm(psnr_hold_net, psnr_hold_stat, 3), f"{last:.3e}"],
+        [f"{n2n_name}", str(TRAIN_SEED), report.pm(psnr_hold_n2n, psnr_hold_stat, 3), f"{last_n:.3e}"],
+        [f"{n2n_name}", str(TRAIN_SEED_2), report.pm(psnr_hold_n2n_2, psnr_hold_stat, 3), f"{last_n_2:.3e}"]],
+        indent=4, left=(0,))
+    report.say("settled loss = mean loss over the last 50 training steps (the self-supervised losses include the "
+               "target's own noise variance, so compare them with each other, not with the supervised one). The seed "
+               "changes the network's starting weights and the order of the training patches; the data are the same.",
+               indent=2)
+
+    report.banner("CHECK", "11b", "the two differences")
+    report.table(["difference", "PSNR [dB]", "|difference| / seed gap"], [
+        ["methods (item 10): self-supervised - supervised, seed " + str(TRAIN_SEED), f"{gap_methods:+.3f}",
+         f"{abs(gap_methods) / abs(gap_seeds):.1f}x" if gap_seeds else "inf"],
+        [f"seeds: {n2n_name}, seed {TRAIN_SEED_2} - seed {TRAIN_SEED}", f"{gap_seeds:+.3f}", "1.0x"]], indent=4)
+    report.say(f"The {report.PM} of each score ({psnr_hold_stat:.3f} dB) only reflects the {n_hold:,} scored pixels, not "
+               "retraining. Two seeds give one seed-to-seed difference, a very rough measure of retraining spread: two "
+               "draws from a spread s typically differ by about 1.1 s but can differ by almost nothing or by 2.5 s.",
+               indent=2)
+
+    ratio_gaps = abs(gap_methods) / abs(gap_seeds) if gap_seeds else float("inf")
+    larger = "methods" if ratio_gaps > 1 else "seeds"
+    if ratio_gaps >= 2:
+        sentence = (f"The difference between the methods ({gap_methods:+.2f} dB) is {ratio_gaps:.1f}x the difference between "
+                    f"two seeds of the same method ({gap_seeds:+.2f} dB), so the methods differ by clearly more than one "
+                    "retraining moves the score, which suggests a real difference but, from only two seeds, does not "
+                    "establish it.")
+    elif ratio_gaps > 0.5:
+        sentence = (f"The difference between {larger} is only slightly larger ({gap_methods:+.2f} dB between the methods, "
+                    f"{gap_seeds:+.2f} dB between two seeds of the same method), so the two are comparable: the item 10 "
+                    "gap is within retraining noise and I cannot claim that either method is better.")
+    else:
+        sentence = (f"The difference between two seeds of the same method ({gap_seeds:+.2f} dB) is much larger than the "
+                    f"difference between the methods ({gap_methods:+.2f} dB), so the item 10 gap is well within retraining "
+                    "noise and I cannot claim that either method is better.")
+    report.banner("DELIVERABLE", f"{problem:02d}", "the second Noise2Noise score and what the comparison supports")
+    report.key_values([
+        (f"{n2n_name}, seed {TRAIN_SEED_2}", report.pm(psnr_hold_n2n_2, psnr_hold_stat, 3), f"dB  (seed {TRAIN_SEED}: {psnr_hold_n2n:.3f} dB)"),
+        ("difference between seeds", f"{gap_seeds:+.3f}", "dB"),
+        ("difference between methods (item 10)", f"{gap_methods:+.3f}", "dB")], indent=4)
+    report.say("Draft sentence for the write-up (edit in your own words): " + sentence, indent=4, hang=4)
