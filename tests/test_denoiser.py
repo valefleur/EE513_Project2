@@ -90,3 +90,103 @@ def test_mermaid_diagram_rejects_unsupported_layers():
     net.body[1] = nn.Tanh()
     with pytest.raises(ValueError):
         dn.mermaid_diagram(net)
+
+
+# ---- training the ordinary way (problem 7) -----------------------------------------------------
+import numpy as np
+
+
+def _smooth_image(shape=(160, 220), seed=0):
+    from scipy.ndimage import gaussian_filter
+    img = gaussian_filter(np.random.default_rng(seed).random(shape), 6)
+    return ((img - img.min()) / np.ptp(img) * 0.6 + 0.2).astype(np.float64)
+
+
+def test_sample_patch_pairs_use_the_same_positions_stay_left_of_col_limit_and_are_reproducible():
+    clean = np.arange(100 * 200, dtype=np.float64).reshape(100, 200)       # every pixel identifies its position
+    noisy = clean + 0.5
+    x, y = dn.sample_patch_pairs(noisy, clean, 50, 16, np.random.default_rng(0), col_limit=140)
+    assert x.shape == y.shape == (50, 1, 16, 16) and x.dtype == np.float32
+    assert np.allclose(y - x, 0.5)                                         # same position in both images
+    cols = (x[:, 0, 0, 0] % 200).astype(int)
+    assert cols.max() + 16 <= 140 and cols.min() >= 0                      # never reaches the held-out columns
+    x2, _ = dn.sample_patch_pairs(noisy, clean, 50, 16, np.random.default_rng(0), col_limit=140)
+    assert np.array_equal(x, x2)
+
+
+def test_training_beats_doing_nothing_and_is_reproducible():
+    """A white-noise-corrupted smooth image: the loss of doing nothing is sigma^2; a trained denoiser must go below it."""
+    clean = _smooth_image()
+    sigma = 0.1
+    noisy = clean + sigma * np.random.default_rng(1).standard_normal(clean.shape)
+    runs = []
+    for _ in range(2):
+        net = dn.build_denoiser(3, 16, seed=0)
+        runs.append(dn.train_denoiser(net, noisy, clean, steps=150, batch=8, patch=32,
+                                      rng=np.random.default_rng(2), col_limit=150, lr=1e-3))
+    losses = runs[0]["losses"]
+    assert losses.shape == (150,) and runs[0]["lr"] == 1e-3
+    baseline = np.mean((noisy[:, :150] - clean[:, :150]) ** 2)                # measured, ~sigma^2
+    assert baseline == pytest.approx(sigma ** 2, rel=0.05)
+    assert losses[-30:].mean() < 0.7 * baseline < losses[:5].mean() * 1.2     # starts near doing nothing, ends well below
+    assert np.array_equal(runs[0]["losses"], runs[1]["losses"])                # same seeds, same run (CPU)
+
+
+def test_build_denoiser_is_reproducible_and_different_seeds_differ():
+    a, b, c = dn.build_denoiser(4, 8, 0), dn.build_denoiser(4, 8, 0), dn.build_denoiser(4, 8, 1)
+    assert all(torch.equal(p, q) for p, q in zip(a.parameters(), b.parameters()))
+    assert not all(torch.equal(p, q) for p, q in zip(a.parameters(), c.parameters()))
+
+
+def test_denoise_image_returns_a_numpy_array_of_the_same_shape_and_the_identity_for_zero_weights():
+    net = dn.SmallDnCNN(4, 8)
+    with torch.no_grad():
+        for p in net.parameters():
+            p.zero_()
+    img = np.random.default_rng(0).random((37, 53))
+    out = dn.denoise_image(net, img)
+    assert isinstance(out, np.ndarray) and out.shape == img.shape and out.dtype == np.float32
+    assert np.allclose(out, img, atol=1e-7)
+
+
+def test_spike_ratio_is_one_for_a_flat_curve_and_finds_an_injected_spike():
+    flat = np.full(200, 0.01)
+    assert dn.spike_ratio(flat) == pytest.approx(1.0)
+    spiky = flat.copy()
+    spiky[120] = 0.03
+    assert dn.spike_ratio(spiky) == pytest.approx(3.0)
+
+
+def test_plot_loss_curve_writes_png_and_hw6_wrapper_target_exists(tmp_path):
+    import my_library.denoiser_figures as dnf
+    p = tmp_path / "loss.png"
+    dnf.plot_loss_curve(np.linspace(1, 0.1, 100) + 0.01, str(p), "t", baseline=0.2, smooth=10)
+    assert p.stat().st_size > 1_000
+    dnf.plot_loss_curve(np.linspace(1, 0.1, 100), str(tmp_path / "l2.png"), "t", smooth=None, loglog=True)
+    assert (tmp_path / "l2.png").stat().st_size > 1_000
+
+
+def test_the_last_allowed_patch_ends_at_the_last_training_column_not_earlier_and_not_later():
+    """col_limit = 140, size = 16: the last allowed START is 124, so the patch covers 124..139. Starts beyond 124
+    would leak into the held-out columns; a stricter rule (e.g. 0.7 of w - size) would waste training columns."""
+    clean = np.tile(np.arange(200, dtype=np.float64), (60, 1))                # pixel value = its column number
+    x, _ = dn.sample_patch_pairs(clean, clean, 5_000, 16, np.random.default_rng(0), col_limit=140)
+    starts = x[:, 0, 0, 0]
+    assert starts.max() == 140 - 16 and starts.min() == 0
+    assert x[:, 0, 0, -1].max() == 139                                         # last column ever used in a patch
+
+
+def test_train_denoiser_reports_progress_once_per_step():
+    clean = _smooth_image((80, 100))
+    seen = []
+    dn.train_denoiser(dn.build_denoiser(3, 4, 0), clean + 0.05, clean, steps=7, batch=2, patch=16,
+                      rng=np.random.default_rng(0), progress=lambda step, loss: seen.append((step, loss)))
+    assert [s for s, _ in seen] == list(range(1, 8)) and all(l > 0 for _, l in seen)
+
+
+def test_first_step_below_finds_when_the_moving_average_crosses_a_level():
+    """Steps 1-40 have loss 8, steps 41-100 have loss 1. The 10-step window ending at step k holds (50 - k) eights
+    for k = 41..49, so its mean is (8 (50 - k) + (k - 40)) / 10: 3.1 at k = 47 (not below 3), 2.4 at k = 48."""
+    losses = np.concatenate([np.full(40, 8.0), np.full(60, 1.0)])
+    assert dn.first_step_below(losses, 3.0, window=10) == 48
+    assert dn.first_step_below(losses, 0.5, window=10) is None                # never gets that low

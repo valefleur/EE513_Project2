@@ -286,7 +286,7 @@ def test_plot_crop_panels_writes_png_and_reports_window(tmp_path):
     base = _scene(14, (200, 300))
     imgs = [base + 0.01, base, np.roll(base, 1, axis=1)]
     path = str(tmp_path / "p.png")
-    lo, hi, dmax = bf.plot_crop_panels(imgs, ["a", "b", "c"], 20, 30, 64, path, "t", window_from=1, diff_pair=(1, 2))
+    lo, hi, dmax = bf.plot_crop_panels(imgs, ["a", "b", "c"], 20, 30, 64, path, "t", window_from=1, diff_pairs=[(1, 2)])
     assert (tmp_path / "p.png").stat().st_size > 1000
     assert lo < hi and dmax > 0
     lo2, hi2 = bf.plot_frame_vs_average(imgs[0], imgs[1], 20, 30, 64, str(tmp_path / "q.png"), "t")
@@ -438,3 +438,30 @@ def test_problem4_method_applied_to_the_synthetic_pair_recovers_the_added_sigma(
     a, b = bu.gaussian_noisy_copies(clean, 0.04, 2, np.random.default_rng(2))
     s, m = bu.std_and_mad_sigma(bu.pair_difference(a, b))
     assert s == pytest.approx(0.04, rel=0.01) and m == pytest.approx(0.04, rel=0.01)
+
+
+def test_plot_crop_panels_gives_all_difference_panels_one_shared_scale(tmp_path):
+    import my_library.burst_figures as bf
+    base = _scene(31, (200, 300))
+    noisy = base + 0.05 * np.random.default_rng(0).standard_normal(base.shape)
+    better = base + 0.01 * np.random.default_rng(1).standard_normal(base.shape)
+    lo, hi, dmax = bf.plot_crop_panels([noisy, better, base], ["noisy", "better", "clean"], 20, 30, 64,
+                                       str(tmp_path / "d.png"), "t", window_from=2,
+                                       diff_pairs=[(0, 2), (1, 2)], diff_labels=["noisy - clean", "better - clean"],
+                                       origin=(0, 100))
+    sl = (slice(20, 84), slice(30, 94))
+    both = np.concatenate([(noisy - base)[sl].ravel(), (better - base)[sl].ravel()])
+    assert dmax == pytest.approx(np.percentile(np.abs(both), 99.5))           # one scale for both panels
+    assert (tmp_path / "d.png").stat().st_size > 1_000 and lo < hi
+
+
+def test_progress_dots_prints_one_dot_per_step_and_status_lines_within_width(capsys):
+    import my_library.report as rp
+    p = rp.progress_dots(120, every=50)
+    for step in range(1, 121):
+        p(step, 1.0 / step)
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert sum(len(l) - len(l.lstrip(".")) for l in lines) == 120               # leading dots: one per step
+    assert len(lines) == 3 and all(len(l) <= rp.WIDTH for l in lines)
+    assert lines[0].startswith("." * 50) and "50/120" in lines[0] and "120/120" in lines[2]

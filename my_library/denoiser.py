@@ -6,8 +6,12 @@ predicts the noise); num_params is his helper from 11_deep_learning_on_ramp_a.ip
 previously defined inside hw6.py, which now imports it from here). conv_params and
 dncnn_params are the closed-form counts that the notebook prints beside its counted values.
 """
+import time
+
+import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 def num_params(module):
@@ -87,6 +91,17 @@ class SmallDnCNN(nn.Module):
         return y - self.body(y)                 # residual: subtract the predicted noise
 
 
+def build_denoiser(depth, channels, seed):
+    """A freshly initialized SmallDnCNN with reproducible starting weights.
+
+    Seeds PyTorch's generator first, so the same (depth, channels, seed) always starts from the same
+    random weights, and different seeds give different fresh starts. Build a new network for every
+    training run; never continue from an earlier run's weights.
+    """
+    torch.manual_seed(seed)
+    return SmallDnCNN(depth=depth, channels=channels)
+
+
 def pick_device():
     """Choose where to train and say what was checked: CUDA first, then Apple's MPS, else the CPU.
 
@@ -141,3 +156,112 @@ def mermaid_diagram(net, title=None):
     lines += [f'    {ids[-1]} -->|"predicted noise n̂"| S', '    Y -.->|"y (skip)"| S', "    S --> O",
               "    classDef conv fill:#e8f1fb,stroke:#3b6ea5;", f"    class {','.join(ids)} conv;"]
     return "\n".join(lines)
+
+
+def sample_patch_pairs(noisy, clean, n, size, rng, col_limit=None):
+    """`n` random size x size patches taken at the SAME random positions of `noisy` and `clean`.
+
+    Patches lie entirely in the columns [0, col_limit), so the columns at and beyond col_limit
+    (e.g. the right 30% of the frame) are never seen in training and stay available for scoring.
+    No flips or rotations are applied (the notebook's random_patches also augments; the Project 2
+    assignment asks only for random patches).
+
+    Attribution: patch-sampling idea after random_patches / training_pairs in
+    11_deep_learning_on_ramp_b.ipynb (Professor James McNames).
+
+    Parameters
+    ----------
+    noisy, clean : (H, W) arrays of the same shape.
+    n, size : number of patches and their side. rng : numpy Generator. col_limit : int or None (all columns).
+
+    Returns
+    -------
+    (x, y) : clean and noisy patches, float32 arrays of shape (n, 1, size, size).
+    """
+    h, w = clean.shape
+    limit = w if col_limit is None else col_limit          # training may use columns 0 .. limit - 1
+    rows = rng.integers(0, h - size + 1, n)
+    # A patch starting at column c covers c .. c + size - 1, so the last allowed start is limit - size:
+    # the patch then ends exactly at column limit - 1 and never touches the held-out columns.
+    cols = rng.integers(0, limit - size + 1, n)
+    x = np.stack([clean[r:r + size, c:c + size] for r, c in zip(rows, cols)])[:, None].astype(np.float32)
+    y = np.stack([noisy[r:r + size, c:c + size] for r, c in zip(rows, cols)])[:, None].astype(np.float32)
+    return x, y
+
+
+def train_denoiser(net, noisy, clean, steps, batch, patch, rng, col_limit=None, lr=1e-3, device="cpu",
+                   progress=None):
+    """Train `net` the ordinary way: input a noisy patch, target the clean patch, mean squared error, Adam.
+
+    Each step draws `batch` random patch pairs (sample_patch_pairs), computes
+        loss = mean over pixels of (net(y) - x)^2,
+    and takes one Adam step. Adam sizes each weight's step from that weight's own recent gradients
+    (a running average of the gradient and of its square), so every weight moves by roughly `lr`
+    per step however large or small its gradient is. Because SmallDnCNN returns y minus its
+    predicted noise, an untrained network starts near the identity, so the first loss is already
+    close to the noise power of the input.
+
+    Attribution: loop after the training loops in 11_deep_learning_on_ramp_b.ipynb and
+    12_learned_restoration_and_isps_b.ipynb (Professor James McNames): Adam, F.mse_loss,
+    zero_grad / backward / step.
+
+    Parameters
+    ----------
+    net : the model (modified in place; build a fresh one for each training run).
+    noisy, clean : (H, W) float arrays. steps, batch, patch : number of steps, patches per step, patch side.
+    rng : numpy Generator for the patch positions. col_limit : training uses columns < col_limit.
+    lr : Adam learning rate. device : 'cpu', 'cuda' or 'mps'.
+    progress : optional callback progress(step, loss) called after every step (step counts from 1),
+        e.g. report.progress_dots(steps), so a long run shows that it is alive.
+
+    Returns
+    -------
+    dict with 'losses' ((steps,) array, one mean squared error per step), 'seconds', 'device', 'lr'.
+    """
+    net.to(device).train()
+    optimizer = torch.optim.Adam(net.parameters(), lr=lr)
+    losses, start = np.empty(steps), time.time()
+    for step in range(steps):
+        x, y = sample_patch_pairs(noisy, clean, batch, patch, rng, col_limit)
+        loss = F.mse_loss(net(torch.from_numpy(y).to(device)), torch.from_numpy(x).to(device))
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        losses[step] = loss.item()
+        if progress is not None:
+            progress(step + 1, losses[step])
+    return {"losses": losses, "seconds": time.time() - start, "device": str(device), "lr": lr}
+
+
+def denoise_image(net, image, device="cpu"):
+    """Run a trained network on one 2-D image and return the result as a float32 array (no gradients).
+
+    Attribution: after denoise() in 11_deep_learning_on_ramp_b.ipynb (Professor James McNames).
+    The network is fully convolutional, so any image size works; the output is not clipped.
+    """
+    net.to(device).eval()
+    with torch.no_grad():
+        return net(torch.from_numpy(np.ascontiguousarray(image, np.float32))[None, None].to(device))[0, 0].cpu().numpy()
+
+
+def spike_ratio(losses, window=25):
+    """Largest ratio of a step's loss to the average of the preceding `window` steps.
+
+    Adam keeps its step near the learning rate even as gradients shrink, so now and then a step
+    overshoots and the loss spikes. A ratio near 1 means a smooth curve; a ratio of 2 means some
+    step's loss was double its recent average.
+    """
+    losses = np.asarray(losses, float)
+    prev = np.convolve(losses, np.ones(window) / window, mode="valid")[:-1]    # mean of the window before each step
+    return float(np.max(losses[window:] / prev))
+
+
+def first_step_below(losses, level, window=25):
+    """1-based step at which the `window`-step moving average of `losses` first falls below `level`, or None.
+
+    Used to say when training first beat a reference such as doing nothing (a freshly initialized
+    network adds its own random error, so its first losses can sit above that reference).
+    """
+    avg = np.convolve(np.asarray(losses, float), np.ones(window) / window, mode="valid")
+    below = np.flatnonzero(avg < level)
+    return int(below[0]) + window if below.size else None      # avg[k] ends at step k + window (1-based)

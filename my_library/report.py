@@ -68,3 +68,23 @@ def grid(label, values, per_row=10, digits=4, indent=4):
         chunk = values[start:start + per_row]
         print(" " * indent + f"{label} " + " ".join(f"{i:>7d}" for i in range(start, start + len(chunk))))
         print(" " * indent + " " * (len(label) + 1) + " ".join(f"{v:7.{digits}f}" for v in chunk))
+
+
+def progress_dots(total, every=50):
+    """Return a callback progress(step, value) that prints one '.' per step so a long loop visibly runs.
+
+    After every `every` steps (and at the last step) it ends the line with 'step/total' and the mean of
+    the values seen since the previous status line (e.g. the training loss), so a row of dots never exceeds
+    WIDTH characters and the numbers show whether the run is improving.
+    """
+    assert every + 24 < WIDTH, "a status line would be wider than WIDTH"
+    recent = []
+
+    def progress(step, value):
+        recent.append(value)
+        print(".", end="", flush=True)
+        if step % every == 0 or step == total:
+            print(f"  {step}/{total}  mean loss {sum(recent) / len(recent):.3e}", flush=True)
+            recent.clear()
+
+    return progress

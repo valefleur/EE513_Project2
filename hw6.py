@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 from scipy import ndimage
 from skimage.metrics import peak_signal_noise_ratio
 
+import my_library.denoiser_figures as dnf
 from my_library.denoiser import num_params   # Professor McNames' helper, previously defined here
 
 INPUT_PATH = "images/iPhone16/Lightroom/"
@@ -39,16 +40,8 @@ def get_torch_afine_gradient(x, y, learning_rate=0.01, iterations=5000):
 
 
 def plot_losses(losses, problem, rate):
-    fig, ax = plt.subplots()
-    ax.plot(losses)
-    ax.loglog()
-    ax.set_xlabel("Iteration")
-    ax.set_ylabel("Loss")
-    ax.set_title(f"Training Loss (lr={rate:.3f})")
-    if SHOW:
-        plt.show()
-    fig.savefig(f"{OUTPUT_PATH}p{problem:02d}_training_loss_lr_{rate:.3f}.png")
-    plt.close(fig)
+    dnf.plot_loss_curve(losses, f"{OUTPUT_PATH}p{problem:02d}_training_loss_lr_{rate:.3f}.png",
+                        f"Training Loss (lr={rate:.3f})", smooth=None, loglog=True, show=SHOW)
 
 
 def gaussian_kernel(kernel_size=5, sigma=1.0):

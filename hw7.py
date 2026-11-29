@@ -21,6 +21,7 @@ import my_library.burst as bu
 import my_library.burst_figures as bf
 import my_library.demosaic as dm
 import my_library.denoiser as dn
+import my_library.denoiser_figures as dnf
 import my_library.image_metadata as im
 import my_library.latex_formatter as lf
 import my_library.report as report
@@ -45,20 +46,26 @@ TRAIN_SEED = 513            # fixed seed so the noisy copies are reproducible
 PSNR_PEAK = 1.0             # linear light normalized so black = 0 and saturation = 1
 DENOISER_DEPTH = 6          # problem 6: six 3 x 3 convolution layers (lecture 11's stack)...
 DENOISER_CHANNELS = 32      # ...with 32 channels
+TRAIN_STEPS = 800           # problem 7: 800 steps of batch 16 (override with --train-steps for a quick run)
+TRAIN_BATCH = 16
+TRAIN_PATCH = 64            # random 64 x 64 patches...
+TRAIN_FRACTION = 0.7        # ...from the left 70% of the frame; the right 30% is kept for scoring
+TRAIN_LR = 1e-3             # Adam learning rate
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--burst-dir", default=default_burst_path)
     ap.add_argument("--black_level", default=BLACK_LEVEL_DN, type=float, help="black level in DN")
     ap.add_argument("--max-frames", type=int, default=None, help="limit to the first N frames")
+    ap.add_argument("--train-steps", type=int, default=TRAIN_STEPS, help="training steps for problem 7")
     ap.add_argument("--deep-checks", action="store_true",
                     help="also print extra problem 4 checks (where the large differences are, warping noise)")
-    a = ap.parse_args()
+    args = ap.parse_args()
     os.makedirs(OUTPUT_PATH, exist_ok=True)
 
-    burst_path = a.burst_dir
-    max_frames = a.max_frames
-    black_level = a.black_level
+    burst_path = args.burst_dir
+    max_frames = args.max_frames
+    black_level = args.black_level
 
     problem = 1
     print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
@@ -214,7 +221,7 @@ if __name__ == "__main__":
         ["single frame (frame 0)", "average, DFT-safe cv2 shifts", "average, full-frame cv2 shifts (biased)"],
         row, col, crop_size, fig2,
         f"HW7 problem 3: effect of the DFT-safe crop on the {n_frames}-frame average ({burst_name})",
-        window_from=1, diff_pair=(1, 2), show=SHOW)
+        window_from=1, diff_pairs=[(1, 2)], show=SHOW)
 
     sl = (slice(row, row + crop_size), slice(col, col + crop_size))
     n_pix = crop_size ** 2
@@ -277,7 +284,7 @@ if __name__ == "__main__":
     regions["detail crop"] = crop_mask                   # the crop shown in problem 3
     names = {"all": "all valid pixels", "flat": "flat (low gradient)", "flat_mid": "flat, mid brightness",
              "edges": "strong edges (top 10%)", "detail crop": "detail crop (problem 3)"}
-    shown = ["all", "detail crop"] + (["flat", "flat_mid", "edges"] if a.deep_checks else [])
+    shown = ["all", "detail crop"] + (["flat", "flat_mid", "edges"] if args.deep_checks else [])
     pairs = [(2 * i, 2 * i + 1) for i in range(n_frames // 2)]    # disjoint pairs: independent noise
 
     est, tails = {}, {}
@@ -289,7 +296,7 @@ if __name__ == "__main__":
             ok = (frames[i] < clip) & (frames[j] < clip)
             for r in shown:
                 per_region[r].append(bu.std_and_mad_sigma(d[regions[r] & ok]))
-            if a.deep_checks:
+            if args.deep_checks:
                 per_tail.append(bu.tail_statistics(d, regions["all"] & ok, regions["edges"]))
         est[label] = {r: np.array(v) for r, v in per_region.items()}          # (pairs, 2): std, MAD
         tails[label] = np.array(per_tail)                                     # (pairs, 3)
@@ -324,7 +331,7 @@ if __name__ == "__main__":
     report.say("The first two are both standard deviations of the same noise in the same pixels, so they should "
                "agree; the temporal std also contains any frame-to-frame brightness drift.", indent=2)
 
-    if a.deep_checks:                                    # optional: only if CHECK 04a raises questions
+    if args.deep_checks:                                    # optional: only if CHECK 04a raises questions
         report.banner("CHECK", "04c", "where do the large differences live? (--deep-checks)")
         rows = []
         for label in ("aligned", "unaligned"):
@@ -370,7 +377,7 @@ if __name__ == "__main__":
                     "are most likely edges that are still slightly misaligned, so most pixels line up well but "
                     f"some do not (unaligned pairs give a ratio of {ratio_unal:.2f}).")
     report.say("Draft sentence for the write-up (edit in your own words): " + sentence, indent=4, hang=4)
-    if a.deep_checks:
+    if args.deep_checks:
         tf, es, ea = (np.median(tails["aligned"][:, 0]), np.nanmedian(tails["aligned"][:, 1]),
                       np.median(tails["aligned"][:, 2]))
         report.say(f"Deep check: {es * 100:.0f}% of the large differences (> 4 sigma) lie on strong edges, which are "
@@ -422,7 +429,7 @@ if __name__ == "__main__":
     print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
     """Item 6: define the network (lecture 11's plain stack: six 3 x 3 convolution layers, 32 channels, ReLU
     between them, predicting the noise) and report how many parameters it has."""
-    net = dn.SmallDnCNN(depth=DENOISER_DEPTH, channels=DENOISER_CHANNELS)
+    net = dn.build_denoiser(DENOISER_DEPTH, DENOISER_CHANNELS, TRAIN_SEED)
     convs = [m for m in net.body if dn.num_params(m)]      # the layers that have weights (ReLUs have none)
     n_params = dn.num_params(net)
 
@@ -466,3 +473,92 @@ if __name__ == "__main__":
         f.write(f"```mermaid\n{mermaid}\n```\n")
     report.say(f"Mermaid diagram of the network (also saved to {mermaid_path}; paste it into a README or "
                "Markdown report):", indent=4)
+
+    problem = 7
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 7: train the denoiser the ordinary way: input noisy copy A, target the clean image, mean squared
+    error. Plot the loss against step."""
+    split = int(TRAIN_FRACTION * clean.shape[1])          # columns [0, split) train; [split, W) are held out
+    net = dn.build_denoiser(DENOISER_DEPTH, DENOISER_CHANNELS, TRAIN_SEED)     # a fresh initialization
+    report.say(f"Training {args.train_steps} steps on {device} (one '.' per step; a status line every 50 steps):", indent=2)
+    fit = dn.train_denoiser(net, noisy_a, clean, args.train_steps, TRAIN_BATCH, TRAIN_PATCH,
+                            np.random.default_rng(TRAIN_SEED + 1), col_limit=split, lr=TRAIN_LR, device=device,
+                            progress=report.progress_dots(args.train_steps))
+    losses = fit["losses"]
+    mse_to_db = lambda mse: -10 * np.log10(mse / PSNR_PEAK ** 2)
+    db_to_mse = lambda db: PSNR_PEAK ** 2 * 10 ** (-db / 10)
+    rms_dn = lambda mse: np.sqrt(mse) * scale_dn                  # a typical error size, in digital numbers
+    mse_train_noisy = np.mean((noisy_a[:, :split] - clean[:, :split]) ** 2)     # loss of doing nothing, measured
+    first, last = losses[:10].mean(), losses[-50:].mean()
+
+    loss_png = f"{OUTPUT_PATH}p{problem:02d}_loss_curve.png"
+    dnf.plot_loss_curve(
+        losses, loss_png,
+        f"Problem 7: {args.train_steps} steps, batch {TRAIN_BATCH}, {TRAIN_PATCH}x{TRAIN_PATCH} patches from the left "
+        f"{TRAIN_FRACTION:.0%}, Adam lr {TRAIN_LR:g}, {fit['device']}\nnoise std {sigma_train:.5f} (4 x MAD sigma), "
+        "linear light", baseline=mse_train_noisy, baseline_label="no denoising (measured MSE of the noisy input)",
+        show=SHOW)
+
+    report.banner("CHECK", "07a", "what the loss did")
+    report.table(["quantity", "MSE", "RMS [DN]", "PSNR equiv. [dB]"], [
+        ["no denoising (measured)", f"{mse_train_noisy:.3e}", f"{rms_dn(mse_train_noisy):.1f}", f"{mse_to_db(mse_train_noisy):.2f}"],
+        ["loss, first 10 steps (untrained)", f"{first:.3e}", f"{rms_dn(first):.1f}", f"{mse_to_db(first):.2f}"],
+        [f"loss, last {min(50, len(losses))} steps (trained)", f"{last:.3e}", f"{rms_dn(last):.1f}", f"{mse_to_db(last):.2f}"],
+        ["largest spike (loss / prior 25-step mean)", f"{dn.spike_ratio(losses):.2f}x", "", ""]])
+    report.say("MSE (the loss) = mean squared difference between the network's output and the clean image, in linear "
+               "light where 1.0 = full scale. RMS = sqrt(MSE), a typical error size, here in digital numbers (DN). "
+               "PSNR equivalent = -10 log10(MSE), so higher is better. 'No denoising' is the MSE of the noisy input "
+               "itself, the loss of doing nothing; it equals the variance of the noise we added.", indent=2)
+    crossed = dn.first_step_below(losses, mse_train_noisy)
+    if first > mse_train_noisy:
+        report.say("A freshly initialized network adds its own random error, so its first losses sit above doing "
+                   "nothing; " + (f"the 25-step average first drops below it at step {crossed}." if crossed
+                                   else "the 25-step average never dropped below it in this run."), indent=2)
+    report.say("Each step's loss averages only 16 random patches, so single steps are jittery; the first and last "
+               "values above are averages.", indent=2)
+
+    hold = np.s_[:, split:]                                # the held-out right 30%
+    denoised = dn.denoise_image(net, noisy_a[hold], device)
+    psnr_hold_noisy, psnr_hold_net = dm.psnr(noisy_a[hold], clean[hold], PSNR_PEAK), dm.psnr(denoised, clean[hold], PSNR_PEAK)
+    mse_hold_noisy, mse_hold_net = db_to_mse(psnr_hold_noisy), db_to_mse(psnr_hold_net)      # from the PSNRs
+    report.banner("CHECK", "07b", f"held-out right {1 - TRAIN_FRACTION:.0%} of the frame (columns {split}-{clean.shape[1] - 1})")
+    report.table(["image", "MSE", "PSNR vs clean [dB]"], [
+        ["noisy copy A (no denoising)", f"{mse_hold_noisy:.3e}", f"{psnr_hold_noisy:.2f}"],
+        ["denoised by the trained network", f"{mse_hold_net:.3e}", f"{psnr_hold_net:.2f}"],
+        ["improvement", f"{mse_hold_net / mse_hold_noisy:.0%} of the noise power left", f"{psnr_hold_net - psnr_hold_noisy:+.2f}"]])
+    report.say(f"Peak {PSNR_PEAK:g}; no clipping of either image. These columns were never sampled for training, so "
+               "the network never saw their pixels or their noise values; it only saw noise from the same generator "
+               "(same Gaussian, same level). One run, one seed. This is a sanity check; the real test comes later, "
+               "on real held-out burst pairs and against the classical denoiser.", indent=2)
+    report.say(f"Held-out MSE {mse_hold_net:.2e} vs training loss {last:.2e}: " + (
+        "the held-out error is LOWER than the training loss, so there is no sign of over-fitting (this region may "
+        "simply have less fine detail)." if mse_hold_net <= last else
+        f"the held-out error is {mse_hold_net / last:.1f}x the training loss, which can mean over-fitting or just a "
+        "harder region; compare more regions before concluding."), indent=2)
+
+    crop_size = 256
+    r, c = bu.find_detail_crop(clean[hold], crop_size, margin)    # detail crop chosen inside the held-out region
+    fig2 = f"{OUTPUT_PATH}p{problem:02d}_noisy_denoised_clean.png"
+    bf.plot_crop_panels([noisy_a[hold], denoised, clean[hold]],
+                        ["noisy copy A (input)", "denoised by the network", "clean (target)"], r, c, crop_size, fig2,
+                        f"Problem 7: input, output and target in the held-out region (noise std {sigma_train:.4f})",
+                        window_from=2, diff_pairs=[(0, 2), (1, 2)], diff_labels=["noisy - clean", "denoised - clean"],
+                        origin=(0, split), show=SHOW)
+
+    report.banner("DELIVERABLE", f"{problem:02d}", "loss curve")
+    print(f"    loss curve                  {loss_png}")
+    print(f"    noisy/denoised/clean/diffs  {fig2}\n")
+    report.key_values([
+        ("steps, batch size", f"{args.train_steps}, {TRAIN_BATCH}", f"({TRAIN_PATCH}x{TRAIN_PATCH} patches, columns 0-{split - 1})"),
+        ("optimizer", f"Adam, lr {TRAIN_LR:g}", f"(fresh init, seed {TRAIN_SEED}; {fit['seconds']:.0f} s on {fit['device']})"),
+        ("noise std in the training data", f"{sigma_train:.5f}", f"linear light = {sigma_train * scale_dn:.1f} DN (4 x MAD)")], indent=4)
+    print()
+    report.say("The loss is the mean squared error (MSE) between the network's output and the clean image, in linear "
+               "light where 1.0 = full scale; RMS = sqrt(MSE) is a typical error size.", indent=4)
+    report.key_values([
+        ("loss, first 10 steps (untrained)", f"{first:.2e}", f"MSE, RMS = {rms_dn(first):.1f} DN"),
+        ("loss, last 50 steps (trained)", f"{last:.2e}", f"MSE, RMS = {rms_dn(last):.1f} DN"),
+        ("no denoising (measured)", f"{mse_train_noisy:.2e}", f"MSE, RMS = {rms_dn(mse_train_noisy):.1f} DN")], indent=4)
+    report.say(f"The noise we added has std {sigma_train * scale_dn:.1f} DN, and doing nothing leaves exactly that "
+               f"error. The trained loss is {last / mse_train_noisy:.0%} of it: {1 - last / mse_train_noisy:.0%} less "
+               f"noise power, {mse_to_db(last) - mse_to_db(mse_train_noisy):.2f} dB better.", indent=4)
