@@ -776,6 +776,18 @@ def psnr(estimate, reference, peak=1.0, margin=0):
     return float("inf") if mse == 0 else float(10 * np.log10(peak ** 2 / mse))
 
 
+def psnr_sampling_error(n_pixels):
+    """Standard error (dB) of a PSNR estimated from `n_pixels` independent Gaussian-noise errors.
+
+    Math: for zero-mean Gaussian errors the sample MSE has relative standard deviation sqrt(2 / n),
+    and PSNR = -10 log10(MSE) changes by (10 / ln 10) times a relative change in MSE, so
+        sd(PSNR) = (10 / ln 10) sqrt(2 / n)  ~ 4.343 sqrt(2 / n)  (0.004 dB for 3 million pixels).
+    Assumes independent pixels and one fixed noise realization's sampling only; it does not include
+    run-to-run variation such as a different network seed.
+    """
+    return float(10 / np.log(10) * np.sqrt(2 / n_pixels))
+
+
 def box_downsample(image, factor=2):
     """Average non-overlapping ``factor`` x ``factor`` blocks into one pixel each.
 

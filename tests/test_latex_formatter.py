@@ -103,3 +103,17 @@ def test_problem2_shift_table_layout_fits_letter_page(tmp_path):
         VERBOSE=False, align="lrr", label="tab:hw7_shifts", fit_to_page=True)
     r, log = _compile(tmp_path, tex)
     assert r.returncode == 0 and "Overfull" not in log
+
+
+@needs_latex
+def test_a_percent_sign_must_be_escaped_in_a_caption_because_latex_treats_it_as_a_comment(tmp_path):
+    """Regression for a real bug: '30%' in a caption starts a LaTeX comment that swallows the closing brace, so the
+    table does not compile; with latex_escape it compiles and the full caption text appears."""
+    bad = lf.generate_table([[1], [2]], ["a", "b"], caption="right 30% of the frame", VERBOSE=False)
+    good = lf.generate_table([[1], [2]], ["a", "b"], caption=f"right {lf.latex_escape('30%')} of the frame", VERBOSE=False)
+    r, _ = _compile(tmp_path, bad)
+    assert r.returncode != 0                                                  # the unescaped version breaks the build
+    r, _ = _compile(tmp_path, good)
+    assert r.returncode == 0
+    text = subprocess.run(["pdftotext", "t.pdf", "-"], cwd=tmp_path, capture_output=True, text=True).stdout
+    assert "of the frame" in text.replace("\n", " ")

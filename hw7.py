@@ -16,6 +16,7 @@ import textwrap
 
 import cv2
 import numpy as np
+from skimage.metrics import peak_signal_noise_ratio
 
 import my_library.burst as bu
 import my_library.burst_figures as bf
@@ -398,7 +399,7 @@ if __name__ == "__main__":
     psnr_b = dm.psnr(noisy_b, clean, peak=PSNR_PEAK)
     rms = lambda p: PSNR_PEAK * 10 ** (-p / 20)           # RMS error recovered from a PSNR (no recomputation)
     s_pair, m_pair = bu.std_and_mad_sigma(bu.pair_difference(noisy_a, noisy_b))   # problem 4's method on the pair
-    psnr_stat = 10 / np.log(10) * np.sqrt(2 / clean.size)                          # sampling error of a PSNR, dB
+    psnr_stat = dm.psnr_sampling_error(clean.size)                                 # sampling error of a PSNR, dB
     psnr_expected = 20 * np.log10(PSNR_PEAK / sigma_train)
     psnr_expected_unc = 20 / np.log(10) * (m_u / m_v)     # from the pair-to-pair spread of the MAD estimate
 
@@ -684,3 +685,48 @@ if __name__ == "__main__":
                 "(look at the curves) before blaming the theory.") +
                f" Figure: {gap_png} (the dashed curve, the self-supervised loss minus sigma^2, should sit on the "
                "supervised curve).", indent=4)
+
+    problem = 10
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 10: PSNR against the burst average (the clean image) on the held-out right 30%, for the noisy input and
+    for each of the two networks. Nothing is recomputed: the three values come from CHECK 07b and CHECK 08b."""
+    psnr_hold = {"noisy copy A (no denoising)": psnr_hold_noisy,
+                 f"{sup_name} (target: burst average)": psnr_hold_net,
+                 f"{n2n_name}; target: noisy copy B": psnr_hold_n2n}
+    n_hold = noisy_a[hold].size
+    psnr_hold_stat = dm.psnr_sampling_error(n_hold)
+
+    # Real-data cross-check of the PSNR function itself against scikit-image on these three image pairs.
+    images10 = (noisy_a[hold], denoised, denoised_n2n)
+    ski = [peak_signal_noise_ratio(clean[hold], img, data_range=PSNR_PEAK) for img in images10]
+    report.banner("CHECK", "10a", "my PSNR function vs scikit-image on the held-out arrays")
+    report.table(["image", "mine [dB]", "scikit-image [dB]", "diff [dB]"],
+                 [[name, f"{mine:.4f}", f"{theirs:.4f}", f"{mine - theirs:+.1e}"]
+                  for (name, mine), theirs in zip(psnr_hold.items(), ski)], indent=4)
+    report.say("Both compute 10 log10(peak^2 / MSE) with no clipping; they should agree to rounding "
+               f"(peak {PSNR_PEAK:g}).", indent=2)
+
+    report.banner("DELIVERABLE", f"{problem:02d}", f"PSNR vs the burst average, held-out right {1 - TRAIN_FRACTION:.0%}")
+    print(f"    columns {split}-{clean.shape[1] - 1} of the green-plane image; burst average of {n_frames} frames\n")
+    report.key_values([(name, report.pm(psnr, psnr_hold_stat, 3), f"dB  ({psnr - psnr_hold_noisy:+.2f} vs noisy)")
+                       for name, psnr in psnr_hold.items()], indent=4)
+    report.say(f"Peak {PSNR_PEAK:g} (full scale: black = 0, saturation = 1), linear light, no clipping. {report.PM} is the "
+               f"sampling error from {n_hold:,} pixels; one seed and one noise draw per network, so run-to-run variation "
+               f"is not included and a difference of {psnr_hold_n2n - psnr_hold_net:+.2f} dB between the two networks "
+               "is not by itself evidence that either method is better.", indent=4)
+
+    tex10 = f"{OUTPUT_PATH}p{problem:02d}_psnr_table.tex"
+    pct = lf.latex_escape(f"{1 - TRAIN_FRACTION:.0%}")                           # a bare % would start a LaTeX comment
+    caption10 = (f"PSNR against the burst average of {n_frames} frames on the held-out right {pct} "
+                 f"of the frame (columns {split}--{clean.shape[1] - 1}), peak {PSNR_PEAK:g} (linear light, saturation "
+                 f"$= 1$), unclipped. The $\\pm$ is the sampling error from {n_hold:,} pixels; one seed and one noise "
+                 "draw per network.")
+    latex10 = lf.generate_table(
+        [list(psnr_hold),
+         [lf.latex_pm(p, psnr_hold_stat) for p in psnr_hold.values()],
+         [f"{p - psnr_hold_noisy:+.2f}" if k else "--" for k, p in enumerate(psnr_hold.values())]],
+        ["Image", "PSNR (dB)", "vs. noisy (dB)"], caption=textwrap.fill(caption10, width=88, break_on_hyphens=False),
+        output_path=tex10, VERBOSE=False, align="lrr", label="tab:hw7_psnr", fit_to_page=True)
+    print()
+    report.say(f"LaTeX table for the write-up (needs \\usepackage{{graphicx}}); saved to {tex10}", indent=2)
+
