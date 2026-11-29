@@ -20,6 +20,7 @@ import numpy as np
 import my_library.burst as bu
 import my_library.burst_figures as bf
 import my_library.demosaic as dm
+import my_library.denoiser as dn
 import my_library.image_metadata as im
 import my_library.latex_formatter as lf
 import my_library.report as report
@@ -42,6 +43,8 @@ SHOW = False
 TRAIN_NOISE_FACTOR = 4      # problem 5: training noise std = 4 x the robust (MAD) estimate from problem 4
 TRAIN_SEED = 513            # fixed seed so the noisy copies are reproducible
 PSNR_PEAK = 1.0             # linear light normalized so black = 0 and saturation = 1
+DENOISER_DEPTH = 6          # problem 6: six 3 x 3 convolution layers (lecture 11's stack)...
+DENOISER_CHANNELS = 32      # ...with 32 channels
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
@@ -414,3 +417,52 @@ if __name__ == "__main__":
     report.say(f"PSNR depends on the peak: with the brightest clean pixel ({clean.max():.3f}) as the peak instead, "
                f"the same copy scores {psnr_a + 20 * np.log10(clean.max()):.2f} dB (PSNR shifts by 20 log10 of the "
                "peak ratio because the error does not depend on the peak).", indent=4)
+
+    problem = 6
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 6: define the network (lecture 11's plain stack: six 3 x 3 convolution layers, 32 channels, ReLU
+    between them, predicting the noise) and report how many parameters it has."""
+    net = dn.SmallDnCNN(depth=DENOISER_DEPTH, channels=DENOISER_CHANNELS)
+    convs = [m for m in net.body if dn.num_params(m)]      # the layers that have weights (ReLUs have none)
+    n_params = dn.num_params(net)
+
+    report.banner("CHECK", "06a", "parameters of each convolution layer")
+    rows = [[i + 1, f"{c.in_channels} -> {c.out_channels}", "x".join(map(str, c.weight.shape)),
+             f"{c.weight.numel():,}", f"{c.bias.numel():,}", f"{dn.num_params(c):,}",
+             f"{dn.conv_params(c.in_channels, c.out_channels):,}"] for i, c in enumerate(convs)]
+    rows += [None, ["", "total", "", f"{sum(c.weight.numel() for c in convs):,}",
+                    f"{sum(c.bias.numel() for c in convs):,}", f"{n_params:,}",
+                    f"{dn.dncnn_params(DENOISER_DEPTH, DENOISER_CHANNELS):,}"]]
+    report.table(["layer", "maps in -> out", "weight shape", "weights", "biases", "counted", "formula"],
+                 rows, indent=4, left=(1,))
+    report.say("counted = PyTorch's own tally. formula = C_out (C_in k^2 + 1) with k = 3: each output map has "
+               "one 3 x 3 kernel per input map plus one bias.", indent=2)
+
+    device, checks = dn.pick_device()
+    report.banner("CHECK", "06b", "where training will run")
+    report.key_values([("PyTorch version", checks["torch"], ""), ("CUDA available", str(checks["cuda"]), ""),
+                       ("MPS (Apple GPU) available", str(checks["mps"]), "(an M1 laptop should say True)"),
+                       ("device chosen", device, "(CUDA, then MPS, then CPU)")], indent=4)
+
+    report.banner("DELIVERABLE", f"{problem:02d}", f"parameters of the {DENOISER_DEPTH}-layer, "
+                                                    f"{DENOISER_CHANNELS}-channel denoiser")
+    report.key_values([
+        ("trainable parameters", f"{n_params:,}", f"(counted; closed form gives "
+                                                  f"{dn.dncnn_params(DENOISER_DEPTH, DENOISER_CHANNELS):,})"),
+        ("kernel and padding", f"{convs[0].kernel_size[0]} x {convs[0].kernel_size[1]}, pad {convs[0].padding[0]}",
+         "(pad = (k - 1) / 2 keeps the output the same size)"),
+        ("receptive field", f"{2 * DENOISER_DEPTH + 1} x {2 * DENOISER_DEPTH + 1}",
+         "pixels (each 3 x 3 layer adds 2)")], indent=4)
+    report.say(f"Layers: {DENOISER_DEPTH} convolutions (1 -> {DENOISER_CHANNELS}, {DENOISER_DEPTH - 2} of "
+               f"{DENOISER_CHANNELS} -> {DENOISER_CHANNELS}, {DENOISER_CHANNELS} -> 1), a ReLU after each except "
+               "the last. The output is the input minus the network's prediction of the noise (residual "
+               "learning). Class from Professor McNames' lecture 11 notebooks (SmallDnCNN, depth=6, channels=32).",
+               indent=4)
+
+    mermaid = dn.mermaid_diagram(net, f"SmallDnCNN depth={DENOISER_DEPTH}, channels={DENOISER_CHANNELS}, "
+                                      f"{n_params:,} parameters")
+    mermaid_path = f"{OUTPUT_PATH}p06_dncnn.md"
+    with open(mermaid_path, "w") as f:
+        f.write(f"```mermaid\n{mermaid}\n```\n")
+    report.say(f"Mermaid diagram of the network (also saved to {mermaid_path}; paste it into a README or "
+               "Markdown report):", indent=4)
