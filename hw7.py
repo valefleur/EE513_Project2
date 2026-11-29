@@ -46,6 +46,8 @@ TRAIN_NOISE_FACTOR = 4      # problem 5: training noise std = 4 x the robust (MA
 TRAIN_SEED = 513            # fixed seed so the noisy copies are reproducible
 TRAIN_SEED_2 = 2026         # problem 11: a different seed for the network's weights and patch order (same data)
 PSNR_PEAK = 1.0             # linear light normalized so black = 0 and saturation = 1
+EVAL_SEED = 12              # problem 12: which crops, and which fresh noise draws
+EVAL_CROP, N_CROPS, N_DRAWS = 128, 8, 5     # problem 12: 128 x 128 crops; 8 random crops; 5 noise draws of one crop
 DENOISER_DEPTH = 6          # problem 6: six 3 x 3 convolution layers (lecture 11's stack)...
 DENOISER_CHANNELS = 32      # ...with 32 channels
 TRAIN_STEPS = 800           # problem 7: 800 steps of batch 16 (override with --train-steps for a quick run)
@@ -788,3 +790,60 @@ if __name__ == "__main__":
         ("difference between seeds", f"{gap_seeds:+.3f}", "dB"),
         ("difference between methods (item 10)", f"{gap_methods:+.3f}", "dB")], indent=4)
     report.say("Draft sentence for the write-up (edit in your own words): " + sentence, indent=4, hang=4)
+
+    problem = 12
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 12: score the Noise2Noise network on eight random 128 x 128 crops of the held-out region (variation due to
+    WHERE you look), then on five fresh noise draws of one fixed crop (variation due to the noise alone)."""
+    clean_hold = clean[hold]
+    pad = max(margin, 16)                                  # keep crops away from region edges and the 6-px receptive field
+    corners = bu.random_crop_corners(clean_hold.shape, N_CROPS, EVAL_CROP, np.random.default_rng(EVAL_SEED), margin=pad)
+    crop_psnr = np.array([dm.psnr(denoised_n2n[r:r + EVAL_CROP, c:c + EVAL_CROP],
+                                  clean_hold[r:r + EVAL_CROP, c:c + EVAL_CROP], PSNR_PEAK) for r, c in corners])
+    fixed = corners[0]                                     # the first random crop: a neutral choice, not picked for detail
+    draw_psnr = np.array(dn.fresh_noise_scores(net_n2n, clean_hold, fixed, EVAL_CROP, sigma_train, N_DRAWS,
+                                               np.random.default_rng(EVAL_SEED + 1), pad=pad, peak=PSNR_PEAK, device=device))
+    mean_crops, sd_crops = crop_psnr.mean(), crop_psnr.std(ddof=1)
+    mean_draws, sd_draws = draw_psnr.mean(), draw_psnr.std(ddof=1)
+    sd_draws_predicted = dm.psnr_sampling_error(EVAL_CROP ** 2)        # analytic noise-draw spread of one crop
+
+    report.banner("CHECK", "12a", f"{N_CROPS} random {EVAL_CROP}x{EVAL_CROP} crops of the held-out region")
+    report.say(f"Network: {n2n_name}, seed {TRAIN_SEED} (the one scored in items 8 and 10).", indent=2)
+    report.table(["crop", "top-left (row, col) in the image", "PSNR [dB]"],
+                 [[f"{k + 1}" + (" (fixed crop)" if k == 0 else ""), f"({r}, {c + split})", f"{p:.3f}"]
+                  for k, ((r, c), p) in enumerate(zip(corners, crop_psnr))] +
+                 [None, ["mean of the crops", "", f"{mean_crops:.3f}"], ["std of the crops", "", f"{sd_crops:.3f}"],
+                  ["whole held-out region (item 10)", "", f"{psnr_hold_n2n:.3f}"]], indent=4, left=(0, 1))
+    report.say("The crops do not overlap and sit away from the region edges. Each is a crop of the denoised region, so "
+               "the network sees the pixels around it. The mean of per-crop PSNRs need not equal the PSNR of the whole "
+               "region (PSNR is a logarithm of an average, so averaging in dB differs from averaging the error).", indent=2)
+
+    report.banner("CHECK", "12b", f"{N_DRAWS} fresh noise draws of the fixed crop (noise std {sigma_train:.5f})")
+    report.table(["noise draw", "PSNR [dB]"], [[k + 1, f"{p:.3f}"] for k, p in enumerate(draw_psnr)] +
+                 [None, ["mean", f"{mean_draws:.3f}"], ["std (measured, 5 draws)", f"{sd_draws:.3f}"],
+                  ["std predicted from the pixel count", f"{sd_draws_predicted:.3f}"]], indent=4)
+    report.say(f"Predicted = (10 / ln 10) sqrt(2 / {EVAL_CROP ** 2:,} pixels), the sampling error of a PSNR from that many "
+               "independent noise pixels. A standard deviation from only 5 draws is itself uncertain by about "
+               f"{1 / np.sqrt(2 * (N_DRAWS - 1)):.0%}.", indent=2)
+
+    report.banner("CHECK", "12c", "how big is each source of variation? (all in dB)")
+    report.table(["source", "size [dB]", "where from"], [
+        [f"location in the image (std over {N_CROPS} crops)", f"{sd_crops:.3f}", "this problem"],
+        [f"noise realization (std over {N_DRAWS} draws)", f"{sd_draws:.3f}", "this problem"],
+        ["retraining (|seed 2026 - seed 513|)", f"{abs(gap_seeds):.3f}", "problem 11"],
+        ["method (|self-supervised - supervised|)", f"{abs(gap_methods):.3f}", "problem 10"]], indent=4, left=(0, 2))
+    report.say("A difference between two scores is only worth reporting if it is clearly bigger than the sources of "
+               "variation that could produce it. Which crop you score and which noise you draw move the number by "
+               "different amounts.", indent=2)
+
+    report.banner("DELIVERABLE", f"{problem:02d}", f"mean and standard deviation of the {n2n_name} score")
+    report.key_values([
+        (f"{N_CROPS} random {EVAL_CROP}x{EVAL_CROP} crops", f"{mean_crops:.3f} {report.PM} {sd_crops:.3f}",
+         f"dB  (std across crops, n = {N_CROPS})"),
+        (f"{N_DRAWS} noise draws of one crop", f"{mean_draws:.3f} {report.PM} {sd_draws:.3f}",
+         f"dB  (std across draws, n = {N_DRAWS})")], indent=4)
+    report.say(f"The first spread is the variation from WHERE you look (content: detail, brightness); the second is the "
+               f"variation from the noise alone, and it should be near the predicted {sd_draws_predicted:.3f} dB. "
+               f"{report.PM} is the sample standard deviation, not the standard error of the mean "
+               f"({sd_crops / np.sqrt(N_CROPS):.3f} dB and {sd_draws / np.sqrt(N_DRAWS):.3f} dB). Scored with seed "
+               f"{TRAIN_SEED}'s network; fresh noise uses seed {EVAL_SEED + 1}.", indent=4)

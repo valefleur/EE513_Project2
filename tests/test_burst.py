@@ -465,3 +465,22 @@ def test_progress_dots_prints_one_dot_per_step_and_status_lines_within_width(cap
     assert sum(len(l) - len(l.lstrip(".")) for l in lines) == 120               # leading dots: one per step
     assert len(lines) == 3 and all(len(l) <= rp.WIDTH for l in lines)
     assert lines[0].startswith("." * 50) and "50/120" in lines[0] and "120/120" in lines[2]
+
+
+def test_random_crop_corners_stay_inside_the_margin_never_overlap_and_are_reproducible():
+    corners = bu.random_crop_corners((600, 400), 8, 64, np.random.default_rng(0), margin=16)
+    assert len(corners) == 8
+    for r, c in corners:
+        assert 16 <= r <= 600 - 16 - 64 and 16 <= c <= 400 - 16 - 64
+    for i, (r0, c0) in enumerate(corners):
+        for r1, c1 in corners[i + 1:]:
+            assert abs(r0 - r1) >= 64 or abs(c0 - c1) >= 64                    # no two crops share a pixel
+    assert corners == bu.random_crop_corners((600, 400), 8, 64, np.random.default_rng(0), margin=16)
+    assert corners != bu.random_crop_corners((600, 400), 8, 64, np.random.default_rng(1), margin=16)
+
+
+def test_random_crop_corners_raise_when_the_crops_cannot_fit():
+    with pytest.raises(ValueError):
+        bu.random_crop_corners((100, 100), 5, 64, np.random.default_rng(0))      # 5 crops of 64 cannot tile 100 x 100
+    with pytest.raises(ValueError):
+        bu.random_crop_corners((50, 50), 1, 64, np.random.default_rng(0))

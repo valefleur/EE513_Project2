@@ -13,6 +13,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+import my_library.demosaic as dm
+
 
 def num_params(module):
     """Number of trainable parameters (weights and biases) in a PyTorch module.
@@ -285,3 +287,39 @@ def paired_gap(losses_a, losses_b, last=50):
     """
     d = (np.asarray(losses_a, float) - np.asarray(losses_b, float))[-last:]
     return float(d.mean()), float(d.std(ddof=1) / np.sqrt(len(d)))
+
+
+def fresh_noise_scores(net, clean, corner, size, sigma, n_draws, rng, pad=16, peak=1.0, device="cpu"):
+    """PSNR (dB) of `net` on one fixed crop for `n_draws` fresh draws of Gaussian noise.
+
+    For each draw: add new noise of std `sigma` to the crop plus a `pad`-pixel border of context,
+    denoise that window, and score only the central size x size crop against `clean`. The context
+    border (pad >= the network's receptive-field radius, 6 pixels for six 3 x 3 layers) means the
+    scored pixels are not touched by the zero padding at the window edge, just as when a crop of a
+    large denoised region is scored. Only the noise changes between draws, so the spread of the
+    scores is the variation due to the noise realization alone.
+
+    Parameters
+    ----------
+    net : trained network.
+    clean : (H, W) clean image (the region being scored).
+    corner : (row, col) of the crop in `clean`; it must lie at least `pad` pixels inside the edges.
+    size : crop side.
+    sigma : noise std (linear light).
+    n_draws : number of fresh noise draws.
+    rng : numpy Generator.
+    pad : context border.
+    peak : PSNR peak.
+    device : torch device.
+
+    Returns a list of n_draws PSNR values.
+    """
+    r, c = corner
+    window = clean[r - pad:r + size + pad, c - pad:c + size + pad]
+    if window.shape != (size + 2 * pad, size + 2 * pad):
+        raise ValueError("the crop must lie at least `pad` pixels inside the image")
+    scores = []
+    for _ in range(n_draws):
+        den = denoise_image(net, window + rng.normal(0.0, sigma, window.shape), device)
+        scores.append(dm.psnr(den[pad:-pad, pad:-pad], window[pad:-pad, pad:-pad], peak))
+    return scores

@@ -4,6 +4,7 @@ import pytest
 torch = pytest.importorskip("torch")
 nn = torch.nn
 
+import my_library.demosaic as dm
 import my_library.denoiser as dn
 
 
@@ -232,3 +233,27 @@ def test_plot_loss_curve_accepts_several_runs_with_a_dashed_shifted_curve(tmp_pa
     dnf.plot_loss_curve({"a": a, "b": a - 0.3, "a shifted": a - 0.3}, str(p), "t",
                         references=[(0.3, "gap")], dashed=("a shifted",), smooth=10)
     assert p.stat().st_size > 1_000
+
+
+def test_fresh_noise_scores_spread_matches_the_analytic_psnr_sampling_error():
+    """A do-nothing network (zero weights: output = input) scores 20 log10(peak / sigma) on average, and its PSNR over
+    fresh noise draws of a size x size crop spreads by (10 / ln 10) sqrt(2 / n_pixels): the analytic noise-draw variation."""
+    net = dn.SmallDnCNN(3, 4)
+    with torch.no_grad():
+        for p in net.parameters():
+            p.zero_()
+    clean = _smooth_image((120, 140))
+    sigma, size = 0.05, 48
+    scores = dn.fresh_noise_scores(net, clean, (30, 40), size, sigma, 300, np.random.default_rng(0), pad=16)
+    assert np.mean(scores) == pytest.approx(20 * np.log10(1.0 / sigma), abs=0.05)
+    assert np.std(scores, ddof=1) == pytest.approx(dm.psnr_sampling_error(size * size), rel=0.2)
+
+
+def test_fresh_noise_scores_are_reproducible_and_vary_between_draws():
+    net = dn.build_denoiser(3, 4, 0)
+    clean = _smooth_image((120, 140))
+    a = dn.fresh_noise_scores(net, clean, (30, 40), 32, 0.05, 4, np.random.default_rng(1))
+    b = dn.fresh_noise_scores(net, clean, (30, 40), 32, 0.05, 4, np.random.default_rng(1))
+    assert a == b and len(set(a)) == 4
+    with pytest.raises(ValueError):
+        dn.fresh_noise_scores(net, clean, (5, 40), 32, 0.05, 2, np.random.default_rng(1))     # too close to the edge

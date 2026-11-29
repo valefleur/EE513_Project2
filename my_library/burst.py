@@ -482,3 +482,27 @@ def gaussian_noisy_copies(clean, sigma, n_copies, rng):
     Returns a list of n_copies float64 arrays shaped like `clean`.
     """
     return [clean + rng.normal(0.0, sigma, clean.shape) for _ in range(n_copies)]
+
+
+def random_crop_corners(shape, n, size, rng, margin=0, max_tries=100_000):
+    """Top-left (row, col) corners of `n` random, NON-overlapping size x size crops of an image of `shape`.
+
+    Crops lie at least `margin` pixels inside the image edge (so border effects, e.g. a network's
+    zero padding or a reflected-border fill, never touch them) and never overlap each other, so the
+    crops see different pixels and their scores are not artificially correlated. Placement is by
+    rejection sampling from `rng` (a seeded numpy Generator gives the same crops every run).
+
+    Returns a list of n (row, col) tuples; raises ValueError if they cannot be placed.
+    """
+    h, w = shape[:2]
+    rows_max, cols_max = h - margin - size, w - margin - size
+    if rows_max < margin or cols_max < margin:
+        raise ValueError(f"a {size} x {size} crop does not fit inside {shape} with margin {margin}")
+    corners = []
+    for _ in range(max_tries):
+        r, c = int(rng.integers(margin, rows_max + 1)), int(rng.integers(margin, cols_max + 1))
+        if all(abs(r - r0) >= size or abs(c - c0) >= size for r0, c0 in corners):
+            corners.append((r, c))
+            if len(corners) == n:
+                return corners
+    raise ValueError(f"could not place {n} non-overlapping {size} x {size} crops in {shape}")
