@@ -183,6 +183,13 @@ if __name__ == "__main__":
     dm.assert_round_trip(mhc, mosaic)            # measured sites must survive untouched
     print(f"\tMHC range {mhc.min():.4f} to {mhc.max():.4f} (outside [0, 1] = overshoot "
           f"from the negative taps; clipped only for display)")
+    print(f"\tThe most visible MHC artifact is overshoot with false color: teal or dark green dots on the dark\n"
+          f"\tside of an edge, pink on the bright side. This mosaic is not white balanced (mean R/G = "
+          f"{reference[..., 0].mean() / reference[..., 1].mean():.2f}, mean B/G = "
+          f"{reference[..., 2].mean() / reference[..., 1].mean():.2f}),\n"
+          f"\tso at a gray edge red steps only about that fraction as far as green; the correction MHC borrows from\n"
+          f"\tgreen is then too big for red and pushes it below zero on the dark side. That is why lecture 7 puts\n"
+          f"\twhite balance BEFORE demosaicing, and why Project 2 keeps that order.")
 
     # Same crop as item 4. Shared error scale so the two error maps compare by eye.
     err_b = np.abs(bilinear - reference)[sl].mean(axis=2)
@@ -298,6 +305,8 @@ if __name__ == "__main__":
     print("\t* interior excludes the 2-pixel frame. Inside it the methods differ only in the\n"
           "\t  border rule: mine falls back to bilinear there; professors uses cv2.BORDER_REFLECT,\n"
           "\t  which copies row 0 into row -1 and so breaks the Bayer phase for 5x5 kernels.")
+    print(f"\tScale: float64 machine epsilon {np.finfo(np.float64).eps:.2e} = 2^-52; rounding one operation is at "
+          f"most half of it,\n\t2^-53 = {2.0 ** -53:.2e}; float32 epsilon is {np.finfo(np.float32).eps:.2e}.")
 
     # Same table as LaTeX for the report. Labels shortened to fit a 1-inch-margin page
     # (the caption spells them out); numbers right-aligned.
@@ -405,6 +414,13 @@ if __name__ == "__main__":
     print(f"\tMHC - bilinear: {gain_whole:+.2f} dB whole frame, {gain_middle:+.2f} dB middle")
     print(f"\t(MHC unclipped; clipped to [0, 1] it scores "
           f"{dm.psnr(np.clip(mhc, 0, 1), reference, PEAK):.2f} dB whole frame)")
+    for name, (whole, middle) in psnr_table.items():       # the outer ring, from the two PSNRs (no second pass)
+        ring, mid, share = dm.ring_mse(whole, middle, reference.shape, MARGIN, PEAK)
+        print(f"\t{name:20s} outer ring ({share * 100:.2f}% of the pixels) MSE {ring:.2e} vs middle {mid:.2e}")
+    print("\tBoth methods score higher on the whole frame (their ring MSE is lower than the middle's), so the\n"
+          "\tbilinear fallback in the ring is not what raises the whole-frame number; the frame edge is mostly dark,\n"
+          "\twhere errors are small. The fallback is still right: cv2.BORDER_REFLECT repeats the edge pixel, so\n"
+          "\tMHC would mix colors in the outer two rows and columns.")
 
     latex_file = f"{output_path}{problem:02d}_psnr.txt"
     names = list(psnr_table)
@@ -596,8 +612,13 @@ if __name__ == "__main__":
         print(f"\t{n:18s} {b:9.4f} {m:9.4f} {m / b:9.2f}x {10 * np.log10(m / b):+7.1f}")
     print(f"\tMHC - bilinear gap: {gap(psnr_table):+.2f} dB single frame (P13), "
           f"{gap(quiet_psnr):+.2f} dB quieter (P15), middle of frame")
-    print("\tHalving the noise std quarters the noise variance, and with it MHC's 2-4x larger\n"
-          "\tnoise penalty; Problem 15b splits the swing into noise and content parts.")
+    mse_ratio = dm.noise_mse_ratio(mhc_kernels, bil_kernels)
+    print(f"\tThe ratios above are for the MISSING values only. PSNR averages over all values: the measured sites\n"
+          f"\t(1/3 of them) have no error, and the reference's own noise at each missing site is error for either\n"
+          f"\tmethod. With both included, MHC's expected noise-only MSE is {mse_ratio:.2f}x bilinear's "
+          f"({10 * np.log10(mse_ratio):.2f} dB),\n"
+          f"\tnot the 2.0-3.8x of the table (gain only: {dm.noise_mse_ratio(mhc_kernels, bil_kernels, False):.2f}x).\n"
+          f"\tHalving the noise std quarters the noise variance; Problem 15b splits the swing into noise and content.")
 
     latex_file = f"{output_path}{problem:02d}_noise_gain.txt"
     names = list(gains)

@@ -8,6 +8,9 @@ import matplotlib.pyplot as plt
 from scipy import ndimage
 from skimage.metrics import peak_signal_noise_ratio
 
+import my_library.denoiser_figures as dnf
+from my_library.denoiser import num_params   # Professor McNames' helper, previously defined here
+
 INPUT_PATH = "images/iPhone16/Lightroom/"
 OUTPUT_PATH = "output/hw6/"
 
@@ -37,16 +40,8 @@ def get_torch_afine_gradient(x, y, learning_rate=0.01, iterations=5000):
 
 
 def plot_losses(losses, problem, rate):
-    fig, ax = plt.subplots()
-    ax.plot(losses)
-    ax.loglog()
-    ax.set_xlabel("Iteration")
-    ax.set_ylabel("Loss")
-    ax.set_title(f"Training Loss (lr={rate:.3f})")
-    if SHOW:
-        plt.show()
-    fig.savefig(f"{OUTPUT_PATH}p{problem:02d}_training_loss_lr_{rate:.3f}.png")
-    plt.close(fig)
+    dnf.plot_loss_curve(losses, f"{OUTPUT_PATH}p{problem:02d}_training_loss_lr_{rate:.3f}.png",
+                        f"Training Loss (lr={rate:.3f})", smooth=None, loglog=True, show=SHOW)
 
 
 def gaussian_kernel(kernel_size=5, sigma=1.0):
@@ -64,15 +59,6 @@ def gaussian_kernel(kernel_size=5, sigma=1.0):
 
 def get_half_kernel_size(kernel_size):
     return (kernel_size - 1) // 2 if kernel_size % 2 == 1 else kernel_size // 2
-
-
-def num_params(module):
-    '''
-    Returns the number of parameters in the PyTorch module.
-    Code from Professor McNames 11_deep_learning_on_ramp_a.ipynb.
-    This is useful for checking the size of a model and comparing it to other models.
-    '''
-    return sum(t.numel() for t in module.parameters())
 
 
 def receptive_field(model, n=96, tries=8):

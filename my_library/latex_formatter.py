@@ -1,7 +1,8 @@
 import numpy as np
 
 _LATEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
-                  "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}"}
+                  "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
+                  "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
 
 
 def latex_escape(value):
@@ -11,7 +12,8 @@ def latex_escape(value):
 
 
 def generate_table(lists_of_data, labels, caption=None, output_path=None,
-                   escape=False, longtable=False, VERBOSE=True, align=None):
+                   escape=False, longtable=False, VERBOSE=True, align=None,
+                   label=None, fit_to_page=False):
     """
     Generate a LaTeX table from a dictionary of data.
 
@@ -26,6 +28,12 @@ def generate_table(lists_of_data, labels, caption=None, output_path=None,
         VERBOSE (bool): print the columns and every row while building.
         align (str or list, optional): one of l/c/r per column, e.g. "llrrrrl".
             Default (None) left-aligns every column, as before.
+        label (str, optional): \\label for cross-references, e.g. "tab:shifts" (placed after the
+            caption of a table environment).
+        fit_to_page (bool): wrap the tabular in a \\resizebox that shrinks it ONLY when it is
+            wider than the text width, so it always fits a standard 8.5 x 11 in page and a
+            narrow table keeps its natural size (needs \\usepackage{graphicx}).
+            Ignored for longtable, which breaks across pages instead.
 
     Returns:
         str: A string containing the LaTeX code for the table.
@@ -64,13 +72,26 @@ def generate_table(lists_of_data, labels, caption=None, output_path=None,
     # End the table
     latex_table += f"\\end{{{env}}}\n"
 
+    if fit_to_page and not longtable:
+        latex_table = ("\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{%\n"
+                       + latex_table.rstrip("\n") + "}\n")
+
     if caption and not longtable:
-        latex_table = f"\\begin{{table}}[h]\n\\centering\n{latex_table}\\caption{{{caption}}}\n\\end{{table}}\n"
+        tag = f"\\label{{{label}}}\n" if label else ""
+        latex_table = (f"\\begin{{table}}[h]\n\\centering\n{latex_table}"
+                       f"\\caption{{{caption}}}\n{tag}\\end{{table}}\n")
 
     if output_path:
         with open(output_path, "w") as f:
             f.write(latex_table)
     return latex_table
+
+def latex_pm(value, sd=None, digits=3, signed=False):
+    """A value with its uncertainty in LaTeX math, e.g. latex_pm(0.0584, 0.0121) -> "$0.058 \\pm 0.012$".
+    sd=None prints the value alone. signed=True forces a leading + on positive values."""
+    text = f"{value:{'+' if signed else ''}.{digits}f}"
+    return f"${text}$" if sd is None else f"${text} \\pm {sd:.{digits}f}$"
+
 
 def latex_sci(x, digits=2):
     """A number in LaTeX scientific notation, e.g. 5.55e-17 -> "$5.55 \\times 10^{-17}$".

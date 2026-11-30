@@ -396,3 +396,53 @@ def test_find_mhc_worse_max_per_hint_gives_variety():
     assert all(f["hint"] == "colored edge" for f in free)
     varied = dm.find_mhc_worse(ref, fake_bilinear_out, fake_mhc_out, size=48, top=3, max_per_hint=1)
     assert {f["hint"] for f in varied} >= {"colored edge", "dark and flat (noise)"}
+
+
+# ---- noise-only MSE (HW5 item 16 feedback) and the outer ring (item 14) ------------------------
+def _flat_noisy_reference(sigma, shape=(400, 500), seed=0):
+    return 0.5 + sigma * np.random.default_rng(seed).standard_normal(shape + (3,))
+
+
+def test_expected_noise_mse_matches_a_monte_carlo_on_a_flat_image():
+    """On a flat scene all error is noise: measured sites 0, missing sites sum w n - n_site."""
+    sigma = 0.02
+    ref = _flat_noisy_reference(sigma)
+    mosaic = dm.mosaic_reference(ref)
+    for name, est, kernels in (("bilinear", dm.bilinear_demosaic(mosaic), dm.bilinear_full_kernels()),
+                               ("MHC", dm.mhc_demosaic(mosaic), dm.mhc_full_kernels())):
+        mse = np.mean((est[2:-2, 2:-2] - ref[2:-2, 2:-2]) ** 2)
+        assert mse == pytest.approx(dm.expected_noise_mse(kernels, sigma), rel=0.02), name
+
+
+def test_noise_mse_ratio_is_15_over_11_not_the_gain_only_ratio():
+    """Hand arithmetic: gains bilinear (.25, .5, .5, .25), MHC (.5625, .9922, .9922, .9531):
+    with the +1: (3.5 + 4) / (1.5 + 4) = 7.5 / 5.5 = 1.364 (1.35 dB); gain only: 3.5 / 1.5 = 2.33."""
+    b, m = dm.bilinear_full_kernels(), dm.mhc_full_kernels()
+    assert dm.noise_mse_ratio(m, b) == pytest.approx(7.5 / 5.5, rel=1e-3)
+    assert 10 * np.log10(dm.noise_mse_ratio(m, b)) == pytest.approx(1.35, abs=0.01)
+    assert dm.noise_mse_ratio(m, b, reference_noise=False) == pytest.approx(3.5 / 1.5, rel=1e-3)
+    assert dm.noise_mse_ratio(m, m) == pytest.approx(1.0)
+
+
+def test_ring_mse_recovers_the_ring_from_whole_and_middle_psnr():
+    rng = np.random.default_rng(1)
+    ref = rng.random((120, 160))
+    est = ref + 0.02 * rng.standard_normal(ref.shape)
+    est[:4] += 0.1 * rng.standard_normal((4, 160))                    # extra error in the outer ring
+    est[-4:] += 0.1 * rng.standard_normal((4, 160))
+    margin = 4
+    ring, mid, share = dm.ring_mse(dm.psnr(est, ref, 1.0), dm.psnr(est, ref, 1.0, margin), ref.shape, margin, 1.0)
+    mask = np.ones(ref.shape, bool)
+    mask[margin:-margin, margin:-margin] = False
+    assert ring == pytest.approx(np.mean((est - ref)[mask] ** 2), rel=1e-9)
+    assert mid == pytest.approx(np.mean((est - ref)[margin:-margin, margin:-margin] ** 2), rel=1e-9)
+    assert share == pytest.approx(mask.mean())
+
+
+def test_psnr_sampling_error_matches_a_monte_carlo_of_gaussian_errors():
+    """Analytic: sd(PSNR) = (10 / ln 10) sqrt(2 / n). 400 independent error sets of n pixels each."""
+    n = 10_000
+    rng = np.random.default_rng(0)
+    psnrs = [dm.psnr(0.02 * rng.standard_normal(n), np.zeros(n), peak=1.0) for _ in range(400)]
+    assert np.std(psnrs, ddof=1) == pytest.approx(dm.psnr_sampling_error(n), rel=0.15)
+    assert dm.psnr_sampling_error(3_048_192) == pytest.approx(0.0035, abs=0.0002)    # the 3 M pixel figure quoted
