@@ -1,0 +1,98 @@
+data: full; output: output/project2; results: /Users/adina/src/Public/EE513_Project2/results2.json
+
+=================== part0 ===================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  burst average loaded from cache output/project2/part0/burst_average_set3_ISO2000.npz (--recompute to rebuild)
+
+  PART 0 -- demosaicing against the 2x2 reference from the averaged burst
+  =======================================================================
+    burst images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000
+    camera iPhone 16 Pro Max back camera 6.765mm f/1.78, ISO 2000
+    frames averaged                           20  half split 10 + 10
+    largest shift                           0.14  plane px (median 0.06)
+    weakest phase-correlation peak         0.979  median 0.984; far below it = suspect
+    alignment border cropped                   2  plane px per side
+    reference size                   2011 x 1507  px (W x H)
+    noise in averaged reference         9.80e-04  linear = 3.50 DN (MAD 7.78e-04)
+    noise in single-frame reference     5.18e-03  linear = 18.48 DN (MAD 3.94e-03)
+    single / averaged noise                 5.29  expect sqrt(N) = 4.47
+
+  DELIVERABLE 0 -- PSNR and SSIM vs. each reference, 4-px margin, +/- scene-sampling sd over 6 x 8 tiles
+  ======================================================================================================
+    reference     method               PSNR [dB]             SSIM  noise share of MSE
+    ------------  ----------------  ------------  ---------------  ------------------
+    averaged      Bilinear          40.46 ± 0.71  0.9712 ± 0.0027                  1%
+    averaged      Malvar-He-Cutler  40.38 ± 0.68  0.9680 ± 0.0027                  1%
+    averaged      MHC - bilinear    -0.08 ± 0.05
+    ------------  ----------------  ------------  ---------------  ------------------
+    single frame  Bilinear          39.11 ± 0.64  0.9573 ± 0.0030                 20%
+    single frame  Malvar-He-Cutler  38.81 ± 0.60  0.9511 ± 0.0029                 26%
+    single frame  MHC - bilinear    -0.30 ± 0.05
+    noise share = noise-only MSE predicted from the method's kernels and the reference's measured
+    noise (dm.expected_noise_mse) / measured MSE. Near 0%: the score measures interpolation error.
+    Large: it measures noise.
+    LaTeX for the report: output/project2/part0/part0_demosaic_psnr_ssim.txt
+    crop figure: output/project2/part0/part0_crop_busiest.png
+
+=================== part_a ===================
+  Part A, classical pipeline and ablation: not implemented yet (see PROJECT2_TRACKER.md)
+
+=================== part_b ===================
+  Part B, learned denoiser: not implemented yet (see PROJECT2_TRACKER.md)
+
+=================== part_c ===================
+  Part C, deployment and detector: not implemented yet (see PROJECT2_TRACKER.md)
+
+Wrote 9 entries to /Users/adina/src/Public/EE513_Project2/results2.json
+results2.json: 9 of 60 entries complete (15%), 51 still open:
+  ablation_stage_1_name: not measured yet
+  ablation_stage_1_change: not measured yet
+  ablation_stage_1_psnr_cost_db: not measured yet
+  ablation_stage_2_name: not measured yet
+  ablation_stage_2_change: not measured yet
+  ablation_stage_2_psnr_cost_db: not measured yet
+  ablation_stage_3_name: not measured yet
+  ablation_stage_3_change: not measured yet
+  ablation_stage_3_psnr_cost_db: not measured yet
+  denoise_reference: not measured yet
+  denoise_ground_truth_frames_averaged: not measured yet
+  denoise_reference_residual_noise_dn: not measured yet
+  denoise_test_iso: not measured yet
+  n_denoise_test_pairs: not measured yet
+  denoise_psnr_noisy_db: not measured yet
+  denoise_classical_method: not measured yet
+  denoise_psnr_classical_db: not measured yet
+  denoise_ssim_classical: not measured yet
+  denoise_psnr_learned_db: not measured yet
+  denoise_ssim_learned: not measured yet
+  perceptual_metric_name: not measured yet
+  perceptual_classical: not measured yet
+  perceptual_learned: not measured yet
+  learned_model_architecture: not measured yet
+  learned_model_parameters: not measured yet
+  training_pairs_source: not measured yet
+  n_training_pairs: not measured yet
+  training_noise_levels_iso: not measured yet
+  training_loss: not measured yet
+  conversion_gain_used_dn_per_e: not measured yet
+  read_noise_used_e: not measured yet
+  export_format: not measured yet
+  latency_image_size_px: not measured yet
+  latency_learned_stage_cpu_ms: not measured yet
+  latency_learned_stage_gpu_ms: not measured yet
+  gpu_device: not measured yet
+  latency_full_pipeline_ms: not measured yet
+  slowest_stage_name: not measured yet
+  slowest_stage_fraction: not measured yet
+  detector_model: not measured yet
+  detector_confidence_threshold: not measured yet
+  n_detector_scenes: not measured yet
+  detections_phone_isp: not measured yet
+  detections_my_isp: not measured yet
+  detections_raw_minimal: not measured yet
+  detector_mean_confidence_phone_isp: not measured yet
+  detector_mean_confidence_my_isp: not measured yet
+  detector_mean_confidence_raw_minimal: not measured yet
+  detector_agreement_my_isp_vs_phone: not measured yet
+  detector_agreement_raw_minimal_vs_phone: not measured yet
+  detector_agreement_definition: not measured yet

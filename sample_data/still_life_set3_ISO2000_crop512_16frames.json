@@ -1,0 +1,46 @@
+{
+  "source_dir": "images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000",
+  "files": [
+    "APC_0767.dng",
+    "APC_0768.dng",
+    "APC_0769.dng",
+    "APC_0770.dng",
+    "APC_0771.dng",
+    "APC_0772.dng",
+    "APC_0773.dng",
+    "APC_0774.dng",
+    "APC_0775.dng",
+    "APC_0776.dng",
+    "APC_0777.dng",
+    "APC_0778.dng",
+    "APC_0779.dng",
+    "APC_0780.dng",
+    "APC_0781.dng",
+    "APC_0782.dng"
+  ],
+  "camera_cfa_pattern": "BGGR",
+  "cfa_pattern": "RGGB",
+  "origin_plane_row_col": [
+    722,
+    842
+  ],
+  "origin_mosaic_row_col": [
+    1445,
+    1685
+  ],
+  "size": 512,
+  "iso": 2000,
+  "exposure_s": 0.008,
+  "lens_model": "iPhone 16 Pro Max back camera 6.765mm f/1.78",
+  "declared_black_levels": [
+    528,
+    528,
+    528,
+    528
+  ],
+  "white_level": 4095,
+  "full_frame_shape": [
+    3024,
+    4032
+  ]
+}

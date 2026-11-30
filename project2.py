@@ -1,9 +1,17 @@
 """EE 513 Project 2: an image signal processor from raw, with results written to results2.json.
 
     uv sync --group learning               # PyTorch, onnxruntime, torchmetrics (bare `uv sync` removes them)
-    uv run python project2.py              # every implemented part (the one command)
+    uv run python project2.py              # every implemented part, on the committed sample (the one command)
     uv run python project2.py --part0      # only Part 0: demosaicing rescored on the averaged burst
+    uv run python project2.py --data full  # the full capture set in images/ (writes results2.json)
     uv run python project2.py --help       # all options
+
+Data. By default every part runs on sample_data/, which is committed: a 512 x 512 crop of 16
+burst frames (.npy, raw DN) and one full raw frame with its JPEG, made by make_sample_data.py.
+Per Prof. McNames' Project 2 notes ("Data vs. Code in git repos"), "Your one-command
+reproduction should run on these, not on the full set." Sample runs write to
+output/project2/sample/ (results there too); --data full reads images/ (not committed) and
+writes the reported numbers to results2.json.
 
 Layout follows EE513_Project1/project1.py: defaults are named constants at the top, each part
 is a run_* function that returns a dict of results2.json entries, and the entries are merged
@@ -40,9 +48,16 @@ import my_library.latex_formatter as lf
 import my_library.metrics as mt
 import my_library.report as report
 import my_library.results as res
+import my_library.sample_data as sd
 
 DEFAULT_IMAGES = Path("images/iPhone16/Lightroom")
+PROJECT2_IMAGES = DEFAULT_IMAGES / "Project2"
+DETECTOR_SCENES_DIR = PROJECT2_IMAGES / "Detector_Scenes"      # DNG + JPG pairs, same stem
+DARK_FRAMES_DIR = PROJECT2_IMAGES / "Dark_Frames"               # ISO2000/, ISO64/ (current Lightroom profile)
 DEFAULT_OUTPUT = Path("output/project2")
+# Committed sample data (make_sample_data.py writes it; the default run reads it).
+SAMPLE_DIR = Path("sample_data")
+SAMPLE_BURST = SAMPLE_DIR / "still_life_set3_ISO2000_crop512_16frames.npy"   # + .json sidecar
 PROJECT1_REPOSITORY_URL = "https://github.com/valefleur/EE513_Project1"
 # Every input must come from the Project 1 camera (LensModel in the DNG).
 EXPECTED_LENS = "iPhone 16 Pro Max back camera 6.765mm f/1.78"
@@ -54,7 +69,8 @@ SATURATION_DN = 4095
 # ---- Part 0: the still-life burst whose average is the demosaicing ground truth ----
 # Change this one line to switch bursts. Sets of 20-25 frames exist at ISO 64, 80, 200, 1000
 # and 2000; ISO 2000 is HW7's set. A lower ISO leaves less noise in the reference.
-STILL_LIFE_BURSTS = DEFAULT_IMAGES / "Project2/Still-Life/stable"
+STILL_LIFE_BURSTS = PROJECT2_IMAGES / "Still-Life/stable"
+# Still-Life/unstable: tripod sinking into mud, > 1 px drift across the set (alignment stress test).
 DEMOSAIC_BURST_DIR = STILL_LIFE_BURSTS / "set3_ISO2000"
 PSNR_PEAK = 1.0          # linear light normalized so black = 0 and saturation = 1
 DEMOSAIC_MARGIN = 4      # px excluded on every side: twice the 2-px reach of the 5x5 MHC kernels (HW5)
@@ -80,33 +96,70 @@ def check_lens(paths, expected_lens):
     return lens
 
 
-def burst_average(paths, black_level, saturation, cache, recompute=False):
-    """Aligned four-plane average of a burst, cached in `cache` (.npz) so later runs skip it.
+def part0_source(args):
+    """Where Part 0's burst comes from, as a dict the rest of Part 0 uses without caring which.
 
-    The cache is used only if it was made from the same files with the same black level and
-    saturation; otherwise (or with recompute=True) the burst is re-read, one frame at a time,
-    through bu.average_burst_planes, and the cache is rewritten.
+    --data sample: the committed crop (sample_data/, raw DN, RGGB), checked against
+    EXPECTED_LENS through its sidecar. --data full: the raw files in --demosaic-burst, checked
+    with check_lens. Either way "frames" is a function returning a fresh generator of
+    (4, h, w) linear-light planes, one frame at a time.
+
+    Returns
+    -------
+    dict with name, where, lens, isos, files, frames, cache (.npz path, or None for the sample).
+    """
+    if args.data == "sample":
+        if not Path(args.sample_burst).exists():
+            raise SystemExit(f"{args.sample_burst} not found. Run `uv run python make_sample_data.py` once on the "
+                             "machine with images/ (or use --data full).")
+        stack, info = sd.load_burst_sample(args.sample_burst)
+        stack = stack[:args.max_frames]
+        if args.expected_lens.lower() != "any" and info["lens_model"] != args.expected_lens:
+            raise SystemExit(f"{args.sample_burst} is from {info['lens_model']!r}, not {args.expected_lens!r}")
+        return {"name": Path(args.sample_burst).stem, "where": f"{args.sample_burst} (crop of {info['source_dir']})",
+                "lens": info["lens_model"], "isos": [info["iso"]], "files": info["files"][:len(stack)],
+                "frames": lambda: (bu.mosaic_to_rggb_planes(m, info["cfa_pattern"], args.black_level, args.saturation)
+                                   for m in stack),
+                "cache": None}
+    burst_dir = Path(args.demosaic_burst)
+    paths = sorted(meta.get_image_paths(burst_dir))[:args.max_frames]
+    if len(paths) < 2:
+        raise SystemExit(f"{burst_dir}: need at least two raw frames, found {len(paths)}")
+    return {"name": burst_dir.name, "where": str(burst_dir), "lens": check_lens(paths, args.expected_lens),
+            "isos": sorted({int(meta.raw_metadata(p).iso) for p in paths}),
+            "files": [Path(p).name for p in paths],
+            "frames": lambda: (bu.load_rggb_planes(p, args.black_level, args.saturation)[0] for p in paths),
+            "cache": args.output / "part0" / f"burst_average_{burst_dir.name}.npz"}
+
+
+def burst_average(source, black_level, saturation, recompute=False):
+    """Aligned four-plane average of a burst (bu.average_burst_planes), cached for the full set.
+
+    The full set's cache (source["cache"], .npz) is used only if it was made from the same
+    files with the same black level and saturation; otherwise (or with recompute=True) the
+    burst is re-read, one frame at a time, and the cache is rewritten. The sample has no cache:
+    16 frames of 512 x 512 average in well under a second.
+
+    The full-set cache (~340 MB) is not committed: the project notes ask for the committed
+    sample instead, and output/ lives on Google Drive.
 
     Returns the dict from bu.average_burst_planes, plus "files" (list of file names).
-
-    TODO: Consider whether or not to save a cached instance in the repo for easy grading.
-    It would be a .npz of the averaged planes, shifts, and responses, but not the original frames.
-    (Tracked in PROJECT2_TRACKER.md, Part 0.)
     """
-    files = [Path(p).name for p in paths]
-    if cache.exists() and not recompute:
+    files, cache = source["files"], source["cache"]
+    if cache is not None and cache.exists() and not recompute:
         z = np.load(cache, allow_pickle=False)
         if list(z["files"]) == files and float(z["black"]) == black_level and float(z["sat"]) == saturation:
             print(f"  burst average loaded from cache {cache} (--recompute to rebuild)")
             out = {k: z[k] for k in ("mean", "mean_even", "mean_odd", "first", "shifts", "responses")}
             out.update(n=int(z["n"]), n_even=int(z["n_even"]), n_odd=int(z["n_odd"]), files=files)
             return out
-    print(f"  reading and aligning {len(paths)} frames (one pass, one frame in memory) ...")
-    out = bu.average_burst_planes(bu.load_rggb_planes(p, black_level, saturation)[0] for p in paths)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(cache, files=np.array(files), black=black_level, sat=saturation,
-             **{k: out[k] for k in ("mean", "mean_even", "mean_odd", "first", "shifts", "responses",
-                                    "n", "n_even", "n_odd")})
+    print(f"  aligning and averaging {len(files)} frames (one pass, one frame in memory) ...")
+    out = bu.average_burst_planes(source["frames"]())
+    if cache is not None:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(cache, files=np.array(files), black=black_level, sat=saturation,
+                 **{k: out[k] for k in ("mean", "mean_even", "mean_odd", "first", "shifts", "responses",
+                                        "n", "n_even", "n_odd")})
     out["files"] = files
     return out
 
@@ -149,15 +202,9 @@ def run_part0(args):
     """
     out_dir = args.output / "part0"
     out_dir.mkdir(parents=True, exist_ok=True)
-    burst_dir = Path(args.demosaic_burst)
-    paths = sorted(meta.get_image_paths(burst_dir))[:args.max_frames]
-    if len(paths) < 2:
-        raise SystemExit(f"{burst_dir}: need at least two raw frames, found {len(paths)}")
-    lens = check_lens(paths, args.expected_lens)
-    isos = sorted({int(meta.raw_metadata(p).iso) for p in paths})
-
-    avg = burst_average(paths, args.black_level, args.saturation,
-                        out_dir / f"burst_average_{burst_dir.name}.npz", args.recompute)
+    source = part0_source(args)
+    lens, isos = source["lens"], source["isos"]
+    avg = burst_average(source, args.black_level, args.saturation, args.recompute)
     n = avg["n"]
     edge = bu.valid_margin(avg["shifts"])                  # reflected-border fill from the warps
     crop = (slice(None), slice(edge, -edge), slice(edge, -edge))
@@ -175,7 +222,7 @@ def run_part0(args):
 
     report.banner("PART", "0", "demosaicing against the 2x2 reference from the averaged burst")
     shifts = np.hypot(*avg["shifts"].T)
-    report.say(f"burst {burst_dir}", indent=4, hang=4)
+    report.say(f"burst {source['where']}", indent=4, hang=4)
     report.say(f"camera {lens}, ISO {', '.join(map(str, isos))}", indent=4)
     report.key_values([
         ("frames averaged", f"{n}", f"half split {avg['n_even']} + {avg['n_odd']}"),
@@ -188,7 +235,7 @@ def run_part0(args):
          f"linear = {sigma_avg * span:.2f} DN (MAD {sigma_avg_mad:.2e})"),
         ("noise in single-frame reference", f"{sigma_single:.2e}",
          f"linear = {sigma_single * span:.2f} DN (MAD {sigma_single_mad:.2e})"),
-        ("single / averaged noise", f"{sigma_single / sigma_avg:.2f}", f"expect sqrt(N) = {np.sqrt(n):.2f}")])
+        ("single / averaged noise ratio", f"{sigma_single / sigma_avg:.2f}", f"expect sqrt(N) = {np.sqrt(n):.2f}")])
 
     tiles = tuple(args.tiles)
     scores = {"averaged": score_demosaicers(reference, DEMOSAIC_MARGIN, tiles),
@@ -246,7 +293,7 @@ def run_part0(args):
         "camera": lens,
         "project1_repository_url": PROJECT1_REPOSITORY_URL,
         "demosaic_reference": f"2x2 block quarter resolution of the averaged burst, re-mosaicked "
-                              f"({n} aligned frames, ISO {', '.join(map(str, isos))}, {burst_dir.name})",
+                              f"({n} aligned frames, ISO {', '.join(map(str, isos))}, {source['name']})",
         "demosaic_reference_frames_averaged": int(n),
         "n_demosaic_test_images": 1,
         "demosaic_psnr_bilinear_db": res.pair(round(a_bil["psnr"]["psnr"], 3), round(a_bil["psnr"]["sd"], 3)),
@@ -282,8 +329,12 @@ def build_parser():
     steps.add_argument("--part-b", dest="part_b", action="store_true", help="learned denoiser")
     steps.add_argument("--part-c", dest="part_c", action="store_true", help="ONNX latency and detector")
 
-    p.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help=f"output folder (default: {DEFAULT_OUTPUT})")
-    p.add_argument("--results", type=Path, default=res.RESULTS, help="results file (default: results2.json)")
+    p.add_argument("--data", choices=("sample", "full"), default="sample",
+                   help="'sample' (default): the committed sample_data/; 'full': the capture set in images/")
+    p.add_argument("--output", type=Path, default=None,
+                   help=f"output folder (default: {DEFAULT_OUTPUT}, or {DEFAULT_OUTPUT}/sample for --data sample)")
+    p.add_argument("--results", type=Path, default=None,
+                   help="results file (default: results2.json for --data full, <output>/results2.json for sample)")
     p.add_argument("--no-results", action="store_true", help="compute and print; do not write the results file")
     p.add_argument("--expected-lens", default=EXPECTED_LENS, help="LensModel every input must have ('any' disables)")
     p.add_argument("--black-level", type=float, default=BLACK_LEVEL_DN, help="black level in DN (Project 1)")
@@ -291,7 +342,9 @@ def build_parser():
 
     p0 = p.add_argument_group("Part 0 options")
     p0.add_argument("--demosaic-burst", type=Path, default=DEMOSAIC_BURST_DIR,
-                    help=f"burst folder for the reference (default: {DEMOSAIC_BURST_DIR})")
+                    help=f"--data full: burst folder for the reference (default: {DEMOSAIC_BURST_DIR})")
+    p0.add_argument("--sample-burst", type=Path, default=SAMPLE_BURST,
+                    help=f"--data sample: the committed burst crop (default: {SAMPLE_BURST})")
     p0.add_argument("--max-frames", type=int, default=None, help="use only the first N frames")
     p0.add_argument("--tiles", type=int, nargs=2, default=list(mt.DEFAULT_TILES), metavar=("ROWS", "COLS"),
                     help=f"tiles for the uncertainty (default: {mt.DEFAULT_TILES[0]} {mt.DEFAULT_TILES[1]})")
@@ -299,8 +352,19 @@ def build_parser():
     return p
 
 
+def resolve_paths(args):
+    """Fill --output and --results from --data: sample runs never touch the repo's results2.json."""
+    if args.output is None:
+        args.output = DEFAULT_OUTPUT if args.data == "full" else DEFAULT_OUTPUT / "sample"
+    if args.results is None:
+        args.results = res.RESULTS if args.data == "full" else args.output / "results2.json"
+    args.output.mkdir(parents=True, exist_ok=True)
+    print(f"data: {args.data}; output: {args.output}; results: {args.results}")
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    resolve_paths(args)
     chosen = [name for name in PARTS if getattr(args, name)] or list(PARTS)
     entries = {}
     for name in chosen:

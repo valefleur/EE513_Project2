@@ -14,6 +14,7 @@ import my_library.burst as bu
 import my_library.demosaic as dm
 import my_library.linear_light as ll
 import my_library.metrics as mt
+import my_library.sample_data as sd
 import project2
 import psu_imaging as psu
 
@@ -183,7 +184,7 @@ def test_part0_end_to_end_writes_valid_results(tmp_path, monkeypatch):
     monkeypatch.setattr(project2.bu, "load_rggb_planes", lambda p, b, s: (by_name[p.name], "RGGB"))
 
     out, results = tmp_path / "out", tmp_path / "results2.json"
-    argv = ["--part0", "--output", str(out), "--results", str(results),
+    argv = ["--part0", "--data", "full", "--output", str(out), "--results", str(results),
             "--demosaic-burst", str(tmp_path / "set_ISO2000")]
     assert project2.main(argv) == 0
     first = json.loads(results.read_text())
@@ -195,3 +196,112 @@ def test_part0_end_to_end_writes_valid_results(tmp_path, monkeypatch):
     monkeypatch.setattr(project2.bu, "load_rggb_planes", lambda *a: pytest.fail("cache not used"))
     assert project2.main(argv) == 0
     assert json.loads(results.read_text()) == first
+
+
+# ---------------------------------------------------------------------------
+# Committed sample data: crop phase, round trip, and the default (sample) run
+# ---------------------------------------------------------------------------
+
+def color_coded_mosaic(pattern, shape=(40, 60)):
+    """Mosaic whose every site holds its own color's code: R = 1, G = 2, B = 3."""
+    code = {"R": 1, "G": 2, "B": 3}
+    tile = np.array([[code[pattern[0]], code[pattern[1]]], [code[pattern[2]], code[pattern[3]]]], np.uint16)
+    return np.tile(tile, (shape[0] // 2, shape[1] // 2))
+
+
+@pytest.mark.parametrize("pattern", ["RGGB", "BGGR", "GRBG", "GBRG"])
+def test_crop_mosaic_rggb_is_rggb_for_every_camera_pattern(pattern):
+    """Whatever the camera's tile, the crop's planes must be R, G, G, B: checked on a mosaic
+    whose values name their own color, so a phase error cannot hide."""
+    crop = sd.crop_mosaic_rggb(color_coded_mosaic(pattern), pattern, 3, 5, 16)
+    planes = bu.rggb_planes(crop)
+    assert crop.shape == (16, 16)
+    assert [int(np.unique(p)[0]) for p in planes] == [1, 2, 2, 3]
+    assert all(np.unique(p).size == 1 for p in planes)
+
+
+def test_crop_matches_the_same_plane_pixels_of_the_full_frame():
+    """Plane pixel (i, j) of the crop is plane pixel (i + row, j + col) of the full mosaic."""
+    m = np.random.default_rng(9).integers(0, 4096, (64, 80)).astype(np.uint16)
+    crop = sd.crop_mosaic_rggb(m, "BGGR", 4, 6, 20)
+    full = bu.rggb_planes(dm.align_to_rggb(m, dm.rggb_offset("BGGR")))
+    np.testing.assert_array_equal(bu.rggb_planes(crop), full[:, 4:14, 6:16])
+
+
+def test_crop_that_does_not_fit_or_is_odd_is_refused():
+    with pytest.raises(ValueError):
+        sd.crop_mosaic_rggb(np.zeros((32, 32)), "RGGB", 10, 0, 16)
+    with pytest.raises(ValueError):
+        sd.crop_mosaic_rggb(np.zeros((32, 32)), "RGGB", 0, 0, 15)
+
+
+def test_burst_sample_round_trip(tmp_path):
+    stack = np.random.default_rng(10).integers(0, 4096, (3, 8, 8)).astype(np.uint16)
+    info = {"cfa_pattern": "RGGB", "files": ["a", "b", "c"]}
+    sd.save_burst_sample(stack, info, tmp_path / "s.npy")
+    back, back_info = sd.load_burst_sample(tmp_path / "s.npy")
+    np.testing.assert_array_equal(back, stack)
+    assert back.dtype == np.uint16 and back_info == info
+
+
+def planes_to_mosaic_dn(planes, black=527.45, saturation=4095):
+    """Inverse of mosaic_to_rggb_planes for an RGGB mosaic: interleave and convert to DN."""
+    _, h, w = planes.shape
+    m = np.empty((2 * h, 2 * w))
+    m[0::2, 0::2], m[0::2, 1::2], m[1::2, 0::2], m[1::2, 1::2] = planes
+    return np.clip(np.round(black + m * (saturation - black)), 0, 65535).astype(np.uint16)
+
+
+def test_mosaic_to_rggb_planes_inverts_the_dn_conversion():
+    planes = np.random.default_rng(11).random((4, 12, 16)).astype(np.float32)
+    back = bu.mosaic_to_rggb_planes(planes_to_mosaic_dn(planes), "RGGB", 527.45, 4095)
+    np.testing.assert_allclose(back, planes, atol=0.5 / (4095 - 527.45))      # DN rounding only
+
+
+def test_default_run_uses_the_committed_sample_and_leaves_results2_alone(tmp_path):
+    """The one-command reproduction: --data sample (the default) on a synthetic 512 x 512, 6-frame
+    crop. Writes its results under the output folder, never to the repository's results2.json."""
+    true = [(0, 0), (1, 0), (0, -1), (-1, 1), (2, 1), (1, -2)]
+    _, frames = make_burst(len(true), 0.01, true, shape=(256, 256))
+    stack = np.stack([planes_to_mosaic_dn(np.clip(f, 0, 1)) for f in frames])
+    burst = tmp_path / "sample.npy"
+    sd.save_burst_sample(stack, {"cfa_pattern": "RGGB", "files": [f"F{k}" for k in range(len(true))],
+                                 "lens_model": "synthetic", "iso": 2000, "source_dir": "synthetic"}, burst)
+    out = tmp_path / "out"
+    repo_results = project2.res.RESULTS.read_text() if project2.res.RESULTS.exists() else None
+    assert project2.main(["--part0", "--sample-burst", str(burst), "--output", str(out),
+                          "--expected-lens", "any"]) == 0
+    written = json.loads((out / "results2.json").read_text())
+    assert written["demosaic_reference_frames_averaged"] == len(true)
+    assert (project2.res.RESULTS.read_text() if project2.res.RESULTS.exists() else None) == repo_results
+
+
+def test_export_burst_crop_picks_a_detailed_unclipped_window(monkeypatch):
+    """export_burst_crop on fake BGGR raw files (rawpy and the metadata readers are replaced):
+    the detail lives in one corner, a clipped block sits in the other, and the chosen window must
+    land on the detail and be RGGB."""
+    rng = np.random.default_rng(12)
+    h, w = 200, 240
+    planes = np.full((4, h // 2, w // 2), 0.2)
+    planes[:, 10:60, 10:60] += 0.5 * gaussian_filter(rng.random((50, 50)), 1.0)    # detail, top left
+    planes[:, 70:95, 80:115] = 1.5                                                  # clipped, bottom right
+    rggb = planes_to_mosaic_dn(planes)
+    bggr = np.zeros((h, w), np.uint16)
+    bggr[1:, 1:] = rggb[:-1, :-1]                     # shift by one site: the same scene as BGGR
+
+    class FakeRaw:
+        raw_image_visible, color_desc, raw_pattern = bggr, b"RGBG", np.array([[2, 1], [3, 0]])
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    monkeypatch.setattr(sd.rawpy, "imread", lambda p: FakeRaw())
+    monkeypatch.setattr(sd.meta, "raw_metadata", lambda p: types.SimpleNamespace(
+        iso=2000, exposure_s=0.01, black_levels=[528] * 4, white_level=4095))
+    monkeypatch.setattr(sd.meta, "camera_identity", lambda p: {"lens_model": "synthetic"})
+    stack, info = sd.export_burst_crop(["a.dng", "b.dng"], 64, 527.45, 4095, margin=4)
+    r, c = info["origin_plane_row_col"]
+    assert stack.shape == (2, 64, 64) and stack.dtype == np.uint16
+    assert info["camera_cfa_pattern"] == "BGGR" and info["cfa_pattern"] == "RGGB"
+    assert r + 32 <= 70 or c + 32 <= 80                # avoids the clipped block
+    assert 0 <= r <= 60 and 0 <= c <= 60               # overlaps the detailed corner
+    np.testing.assert_array_equal(bu.rggb_planes(stack[0]), bu.rggb_planes(rggb)[:, r:r + 32, c:c + 32])

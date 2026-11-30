@@ -625,13 +625,31 @@ def planes_to_rgb(planes):
     return np.stack([p[0], (p[1] + p[2]) / 2, p[3]], axis=-1)
 
 
-def load_rggb_planes(path, black_level, saturation):
-    """One raw file -> its four color planes in linear light, unclipped.
+def mosaic_to_rggb_planes(mosaic_dn, pattern, black_level, saturation):
+    """A raw mosaic in DN -> its four color planes in linear light, unclipped.
 
-    Linear light x = (DN - black) / (saturation - black) (ll.raw_to_linear_light). Not
-    clipped: the planes are about to be averaged, and clipping the noise below black would
-    bias dark pixels upward. The mosaic is cropped to RGGB first (dm.align_to_rggb), so a
-    BGGR sensor such as the iPhone's loses one row and one column.
+    The mosaic is first cropped to RGGB (dm.align_to_rggb), so a BGGR mosaic loses one row and
+    one column, then converted to linear light x = (DN - black) / (saturation - black)
+    (ll.raw_to_linear_light) and split (rggb_planes). Not clipped: the planes are about to be
+    averaged, and clipping the noise below black would bias dark pixels upward.
+
+    Parameters
+    ----------
+    mosaic_dn : 2-D array, raw digital numbers.
+    pattern : str, the mosaic's CFA tile, e.g. "BGGR" (dm.cfa_pattern) or "RGGB".
+    black_level, saturation : float, DN (measured in Project 1, not the file tags).
+
+    Returns
+    -------
+    float32 array (4, h, w), RGGB_PLANES order.
+    """
+    mosaic = dm.align_to_rggb(np.asarray(mosaic_dn), dm.rggb_offset(pattern))
+    lin = ll.raw_to_linear_light(mosaic, black_level, saturation, clip=False)
+    return rggb_planes(lin).astype(np.float32)
+
+
+def load_rggb_planes(path, black_level, saturation):
+    """One raw file -> its four color planes in linear light, unclipped (mosaic_to_rggb_planes).
 
     Parameters
     ----------
@@ -645,9 +663,8 @@ def load_rggb_planes(path, black_level, saturation):
     """
     with rawpy.imread(str(path)) as raw:
         pattern = dm.cfa_pattern(raw)
-        mosaic = dm.align_to_rggb(raw.raw_image_visible, dm.rggb_offset(pattern))
-        lin = ll.raw_to_linear_light(mosaic, black_level, saturation, clip=False)
-    return rggb_planes(lin).astype(np.float32), pattern
+        planes = mosaic_to_rggb_planes(raw.raw_image_visible, pattern, black_level, saturation)
+    return planes, pattern
 
 
 def average_burst_planes(frames, interpolation=cv2.INTER_LINEAR):
