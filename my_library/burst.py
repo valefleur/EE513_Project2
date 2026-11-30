@@ -574,9 +574,10 @@ def leave_one_out_mean(average, frame, n_frames):
 # ---------------------------------------------------------------------------
 # Project 2, Part 0: a full-color burst average for the demosaicing ground truth
 # ---------------------------------------------------------------------------
-# The project page asks for the 2x2 quarter-resolution reference to be built from the
-# AVERAGED burst, not one frame. Averaging the four Bayer planes separately gives exactly the
-# R, G1, G2, B values that the 2x2 construction needs, with no full-resolution intermediate:
+# Prof. James McNames' Project 2 assignment ("Where ground truth comes from") asks for the 2x2
+# quarter-resolution reference to be built "from the averaged burst, not from a single frame".
+# Averaging the four Bayer planes separately gives exactly the R, G1, G2, B values that the 
+# 2x2 construction needs, with no full-resolution intermediate:
 # a scene translation of (dx, dy) plane pixels moves every plane by the same (dx, dy) on its
 # own half-resolution grid, so one shift, measured on G1, aligns all four.
 # Attribution: averaging aligned frames per Professor James McNames' HW7 assignment; the 2x2

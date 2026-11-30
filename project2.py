@@ -10,17 +10,21 @@ is a run_* function that returns a dict of results2.json entries, and the entrie
 and written once at the end through my_library.results, which refuses to write anything that
 does not match misc/results2.template.json. --no-results computes and prints without writing.
 
-Parts (misc/PROJECT2_TRACKER.md tracks status):
+Parts (PROJECT2_TRACKER.md tracks status):
     part0  Demosaicing scored against the 2x2 reference built from the AVERAGED burst
-           (Week 1 / HW5 redone the way the project page asks).
+           (Week 1 / HW5 redone the way [Assignment] asks).
     part_a Classical pipeline and stage ablation.          (not yet implemented)
     part_b Learned denoiser against the classical one.     (not yet implemented)
     part_c ONNX latency and the detector comparison.       (not yet implemented)
 
+[Assignment] = Professor James McNames, "Project 2: An Image Signal Processor From Raw,"
+EE 513 Image Formation and Computational Imaging, Portland State University, Fall 2026 (Canvas).
+Text in quotation marks below is quoted from it; section names refer to its headings.
+
 Attribution: the 2x2 ground-truth construction and the instruction to build it from the
-averaged burst are Professor James McNames' (Project 2 page; 07_build_an_isp.ipynb), as are
-psu_imaging.mosaic_rggb and the burst-averaging method (HW7). Written with help from Claude
-(Anthropic).
+averaged burst are Professor McNames' ([Assignment], "Where ground truth comes from";
+07_build_an_isp.ipynb), as are psu_imaging.mosaic_rggb and the burst-averaging method (HW7).
+Written with help from Claude (Anthropic).
 """
 import argparse
 import sys
@@ -87,6 +91,7 @@ def burst_average(paths, black_level, saturation, cache, recompute=False):
 
     TODO: Consider whether or not to save a cached instance in the repo for easy grading.
     It would be a .npz of the averaged planes, shifts, and responses, but not the original frames.
+    (Tracked in PROJECT2_TRACKER.md, Part 0.)
     """
     files = [Path(p).name for p in paths]
     if cache.exists() and not recompute:
@@ -128,13 +133,19 @@ def score_demosaicers(reference, margin, tiles):
 def run_part0(args):
     """Part 0: bilinear vs. MHC against the 2x2 reference built from the averaged burst.
 
+    Why ([Assignment], "Where ground truth comes from"): a demosaicer cannot be scored against
+    a demosaiced image, "because that reference was interpolated too", so each 2x2 block of the
+    raw mosaic becomes one pixel (R, mean of the two greens, B) in which no color was invented.
+    The assignment then asks: "Build it from the averaged burst, not from a single frame." A
+    single frame's noise is in every reference pixel, MHC amplifies noise and bilinear
+    suppresses it, so a single-frame reference can rank them backwards.
+
     Steps: load and align the burst on its G1 plane, average all four Bayer planes, crop the
     alignment border, form the reference (R, (G1 + G2)/2, B), re-mosaic, demosaic both ways,
     score. The same is done for frame 0 alone, to show why a single-frame reference ranks MHC
     below bilinear (noise MHC amplifies counts as its error). The noise left in each reference
     is measured, and the noise-only MSE each method would show is predicted from its kernels
     (dm.expected_noise_mse), so the report can say how much of each MSE is reference noise.
-    TODO: Attribution to the assignment text
     """
     out_dir = args.output / "part0"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -229,6 +240,8 @@ def run_part0(args):
     print(f"    crop figure: {fig}")
 
     a_bil, a_mhc = av["Bilinear"], av["Malvar-He-Cutler"]
+    # The demosaic_reference wording starts with the template's own example string
+    # (misc/results2.template.json, Prof. McNames), then says which burst was used.
     return {
         "camera": lens,
         "project1_repository_url": PROJECT1_REPOSITORY_URL,
@@ -249,7 +262,7 @@ def run_part0(args):
 
 def _not_yet(name):
     def run(args):
-        print(f"  {name}: not implemented yet (see misc/PROJECT2_TRACKER.md)")
+        print(f"  {name}: not implemented yet (see PROJECT2_TRACKER.md)")
         return {}
     return run
 

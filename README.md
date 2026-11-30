@@ -13,4 +13,4 @@ uv run pytest                            # the test suite; synthetic data, no im
 Defaults (image folders, the burst used as ground truth, measured black level and saturation) are
 named constants at the top of [`project2.py`](project2.py); flags override them
 (`uv run python project2.py --help`). Progress, open questions and the capture list live in
-[`misc/PROJECT2_TRACKER.md`](misc/PROJECT2_TRACKER.md).
+[`PROJECT2_TRACKER.md`](PROJECT2_TRACKER.md).

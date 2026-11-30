@@ -2,6 +2,9 @@
 uncertainty. Each checks against a known-good implementation or an analytical prediction.
 Run with:  uv run pytest tests/test_part0.py -q
 """
+import json
+import types
+
 import cv2
 import numpy as np
 import pytest
@@ -147,9 +150,10 @@ def test_tile_slices_are_equal_and_inside_margin():
 # ---------------------------------------------------------------------------
 
 def test_averaging_the_reference_restores_mhc_over_bilinear():
-    """Project page: against a noisy single-frame reference MHC scores below bilinear, because
-    its gradient correction amplifies the reference's own noise; against an averaged reference
-    the ranking is the true one. Lecture 7's synthetic scene (psu.build_scene), blurred by the
+    """Prof. McNames' Project 2 assignment ("Where ground truth comes from") warns that against a
+    single-frame reference "you'll measure MHC as the worse of the two", because its gradient
+    correction amplifies the reference's own noise; against an averaged reference the ranking
+    is the true one. Lecture 7's synthetic scene (psu.build_scene), blurred by the
     lens model, with heavy noise in one frame and sigma / 5 after averaging 25."""
     rng = np.random.default_rng(8)
     scene = np.clip(psu.apply_lens(psu.build_scene(240, 320)), 0, 1)
@@ -169,10 +173,6 @@ def test_part0_end_to_end_writes_valid_results(tmp_path, monkeypatch):
     """Wiring check: file loading and the camera check are replaced by a synthetic burst;
     everything else (alignment, averaging, scoring, LaTeX, figure, results2.json) runs for real.
     A second run must load the cached average and give identical numbers."""
-    import json
-    import types
-    import matplotlib
-    matplotlib.use("Agg")
     true = [(0, 0), (1, 0), (0, -1), (-1, 1), (2, 1), (1, -2)]
     base, frames = make_burst(len(true), 0.01, true, shape=(256, 320))
     files = [tmp_path / f"F{k:02d}.dng" for k in range(len(true))]

@@ -1,0 +1,282 @@
+iPhone 16 Pro Max:
+file                   exposure   ISO  black level (per channel)   white bayer  camera
+APC_0070.dng                        1 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0071.dng                        1 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0073.dng                      1/3 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0074.dng                      1/3 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0075.dng                      1/4 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0076.dng                      1/4 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0077.dng                      1/5 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0078.dng                      1/5 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0079.dng                      1/6 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0080.dng                      1/6 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0081.dng                      1/8 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0082.dng                      1/8 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0083.dng                     1/10 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0084.dng                     1/10 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0085.dng                     1/13 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0086.dng                     1/13 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0087.dng                     1/15 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0088.dng                     1/15 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0089.dng                     1/20 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0090.dng                     1/20 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0091.dng                     1/25 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0092.dng                     1/25 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0093.dng                     1/30 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0094.dng                     1/30 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0095.dng                     1/40 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0096.dng                     1/40 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0097.dng                     1/50 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0098.dng                     1/50 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0099.dng                     1/60 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0100.dng                     1/60 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0101.dng                     1/80 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0102.dng                     1/80 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0103.dng                    1/100 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0104.dng                    1/100 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0105.dng                    1/125 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0106.dng                    1/125 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0107.dng                    1/160 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0108.dng                    1/160 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0110.dng                    1/200 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0111.dng                    1/200 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0112.dng                    1/250 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0113.dng                    1/250 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0114.dng                    1/320 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0115.dng                    1/320 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0116.dng                    1/400 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0117.dng                    1/400 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0118.dng                    1/640 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0119.dng                    1/640 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0120.dng                    1/800 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0121.dng                    1/800 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0122.dng                   1/1000 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0123.dng                   1/1000 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0124.dng                   1/1250 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+APC_0125.dng                   1/1250 s    64  [528, 528, 528, 528]         4095  BGGR  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+Length of rows: 54
+
+54 file(s). Distinct (camera, ISO) combinations:
+   54 x ISO 64  Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78
+First row: {'file': 'APC_0070.dng', 'camera': 'Apple iPhone 16 Pro Max | iPhone 16 Pro Max back camera 6.765mm f/1.78', 'exposure_s': 1.0, 'iso': 64, 'black_levels': [528, 528, 528, 528], 'white_level': 4095, 'bayer': 'BGGR', 'shape': (3024, 4032)}
+Columns: ['File Name', 'Exposure Time', 'ISO']
+There are [3] columns and [3] lists of data.
+Rows: 54.
+Row: ('APC_0070.dng', '1 s', 64)
+Row: ('APC_0071.dng', '1 s', 64)
+Row: ('APC_0073.dng', '1/3 s', 64)
+Row: ('APC_0074.dng', '1/3 s', 64)
+Row: ('APC_0075.dng', '1/4 s', 64)
+Row: ('APC_0076.dng', '1/4 s', 64)
+Row: ('APC_0077.dng', '1/5 s', 64)
+Row: ('APC_0078.dng', '1/5 s', 64)
+Row: ('APC_0079.dng', '1/6 s', 64)
+Row: ('APC_0080.dng', '1/6 s', 64)
+Row: ('APC_0081.dng', '1/8 s', 64)
+Row: ('APC_0082.dng', '1/8 s', 64)
+Row: ('APC_0083.dng', '1/10 s', 64)
+Row: ('APC_0084.dng', '1/10 s', 64)
+Row: ('APC_0085.dng', '1/13 s', 64)
+Row: ('APC_0086.dng', '1/13 s', 64)
+Row: ('APC_0087.dng', '1/15 s', 64)
+Row: ('APC_0088.dng', '1/15 s', 64)
+Row: ('APC_0089.dng', '1/20 s', 64)
+Row: ('APC_0090.dng', '1/20 s', 64)
+Row: ('APC_0091.dng', '1/25 s', 64)
+Row: ('APC_0092.dng', '1/25 s', 64)
+Row: ('APC_0093.dng', '1/30 s', 64)
+Row: ('APC_0094.dng', '1/30 s', 64)
+Row: ('APC_0095.dng', '1/40 s', 64)
+Row: ('APC_0096.dng', '1/40 s', 64)
+Row: ('APC_0097.dng', '1/50 s', 64)
+Row: ('APC_0098.dng', '1/50 s', 64)
+Row: ('APC_0099.dng', '1/60 s', 64)
+Row: ('APC_0100.dng', '1/60 s', 64)
+Row: ('APC_0101.dng', '1/80 s', 64)
+Row: ('APC_0102.dng', '1/80 s', 64)
+Row: ('APC_0103.dng', '1/100 s', 64)
+Row: ('APC_0104.dng', '1/100 s', 64)
+Row: ('APC_0105.dng', '1/125 s', 64)
+Row: ('APC_0106.dng', '1/125 s', 64)
+Row: ('APC_0107.dng', '1/160 s', 64)
+Row: ('APC_0108.dng', '1/160 s', 64)
+Row: ('APC_0110.dng', '1/200 s', 64)
+Row: ('APC_0111.dng', '1/200 s', 64)
+Row: ('APC_0112.dng', '1/250 s', 64)
+Row: ('APC_0113.dng', '1/250 s', 64)
+Row: ('APC_0114.dng', '1/320 s', 64)
+Row: ('APC_0115.dng', '1/320 s', 64)
+Row: ('APC_0116.dng', '1/400 s', 64)
+Row: ('APC_0117.dng', '1/400 s', 64)
+Row: ('APC_0118.dng', '1/640 s', 64)
+Row: ('APC_0119.dng', '1/640 s', 64)
+Row: ('APC_0120.dng', '1/800 s', 64)
+Row: ('APC_0121.dng', '1/800 s', 64)
+Row: ('APC_0122.dng', '1/1000 s', 64)
+Row: ('APC_0123.dng', '1/1000 s', 64)
+Row: ('APC_0124.dng', '1/1250 s', 64)
+Row: ('APC_0125.dng', '1/1250 s', 64)
+
+**** Problem 1 ****
+
+**** Problem 2 ****
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+
+**** Problem 3 ****
+black level stored in the file: [528, 528, 528, 528]
+ exposure  n  ISO        R        G        B       G2  g patch  var (DN^2)  read (e-)
+  1/10000  5   64   527.43   527.50   527.40   527.50   527.54        3.42       7.23
+   1/4000  4   64   527.43   527.50   527.40   527.50   527.53        3.42       7.22
+   1/1600  5   64   527.44   527.50   527.41   527.50   527.54        3.43       7.23
+   1/1000  5   64   527.43   527.51   527.41   527.51   527.53        3.42       7.22
+      1/4  5   64   527.45   527.51   527.42   527.51   527.53        3.31       7.10
+      1/3  5   64   527.46   527.51   527.43   527.51   527.53        3.33       7.13
+      1/2  5   64   527.47   527.50   527.44   527.50   527.52        3.35       7.15
+        1 15   64   527.50   527.55   527.47   527.55   527.57        3.32       7.12
+
+shortest exposure, channel mean minus file black level (DN): R -0.57, G -0.50, B -0.60, G2 -0.50
+
+**** Problem 4 ****
+patch: 16384 pixels (128 x 128)
+
+true K = 0.4266 DN/e-, true read noise = 2.80 e-, true full well = 9000 e-
+pair fit  : K = 0.4236 +/- 0.0005  (-0.69 %)   read = 2.96 +/- 0.40  (+5.72 %)
+single fit: K = 0.7151 +/- 0.0217  (+67.65 %)   read = nan
+single vs pair gain difference: +68.82 %
+full well = 9063 e-, dynamic range = 11.58 stops (true: 11.65)
+points used: 21 of 22
+
+  mean (DN)   var pair   var single
+        2.1       2.46        2.43
+        3.0       2.87        2.83
+        4.3       3.40        3.44
+        6.2       4.16        4.13
+        8.8       5.20        5.16
+       12.4       6.66        6.70
+       17.7       8.98        8.94
+       25.2      12.34       12.33
+       35.9      17.00       16.98
+       51.1      23.32       24.07
+       72.8      32.19       33.82
+      103.5      45.60       46.96
+      147.4      63.63       66.93
+      209.8      90.20       96.87
+      298.5     128.40      142.12
+      424.9     179.75      207.99
+      604.7     257.40      308.37
+      860.6     369.47      468.56
+     1224.7     523.08      730.01
+     1743.3     734.93     1163.70
+     2481.4    1054.20     1907.32
+     3531.9    1505.69     3227.98
+
+**** Problem 5 ****
+**** Problem 5: Size of one patch: (128, 128)
+         fit range   n          K (DN/e-)     intercept (DN^2)  read (e-)
+     < 70% of span  22   0.3376 +/- 0.0103    -11.29 +/-  7.20  undefined
+     < 30% of span  19   0.2912 +/- 0.0053     -0.74 +/-  2.01  undefined
+     < 20% of span  17   0.2721 +/- 0.0023      2.01 +/-  0.56       5.21
+     < 10% of span  14   0.2559 +/- 0.0013      3.29 +/-  0.17       7.09
+      < 5% of span  11   0.2506 +/- 0.0021      3.57 +/-  0.15       7.53
+ISO 64  black 528 DN, saturation span 3567 DN, 16384 px per patch
+pair                        exp     mean  %span  var pair   var 1fr  dmean%   peak  flag
+0070/0071                     1   3548.9   99.5      0.00    258.01   +0.00   4095  
+0073/0074                   1/3   3548.9   99.5      0.00    257.66   +0.00   4095  
+0075/0076                   1/4   3548.9   99.5      0.03    257.51   +0.00   4095  
+0077/0078                   1/5   3258.4   91.3   1089.43   1647.71   +0.11   3952  
+0079/0080                   1/6   2712.5   76.0    925.74   1317.70   +0.03   3383  
+0081/0082                   1/8   2011.8   56.4    754.90    994.15   +0.02   2667  
+0083/0084                  1/10   1596.0   44.7    491.33    639.37   +0.05   2232  
+0085/0086                  1/13   1221.2   34.2    368.77    452.30   +0.06   1841  
+0087/0088                  1/15   1051.4   29.5    324.94    392.41   +0.11   1655  
+0089/0090                  1/20    780.6   21.9    215.32    257.66   +0.05   1371  
+0091/0092                  1/25    616.6   17.3    170.75    194.42   +0.06   1206  
+0093/0094                  1/30    507.1   14.2    142.78    158.95   -0.06   1085  
+0095/0096                  1/40    380.0   10.7    105.88    115.54   -0.05    956  
+0097/0098                  1/50    302.0    8.5     81.37     88.27   +0.02    869  
+0099/0100                  1/60    250.8    7.0     67.12     71.26   -0.12    811  
+0101/0102                  1/80    186.6    5.2     51.00     53.04   +0.09    743  
+0103/0104                 1/100    148.8    4.2     41.21     43.03   +0.09    702  
+0105/0106                 1/125    118.6    3.3     32.61     34.43   -0.07    669  
+0107/0108                 1/160     92.0    2.6     26.86     27.85   -0.05    642  
+0110/0111                 1/200     73.1    2.1     21.70     21.82   +0.05    618  
+0112/0113                 1/250     58.2    1.6     18.50     18.88   +0.27    605  
+0114/0115                 1/320     45.2    1.3     14.95     15.18   -0.07    591  
+0116/0117                 1/400     35.7    1.0     12.50     12.53   +0.57    580  
+0118/0119                 1/640     22.2    0.6      9.08      9.13   +0.03    562  
+0120/0121                 1/800     17.7    0.5      7.99      7.96   +0.07    559  
+0122/0123                1/1000     14.0    0.4      7.03      6.95   +0.16    553  
+0124/0125                1/1250     11.1    0.3      6.35      6.35   -0.01    549  
+note: the fitted intercept is not positive, so read noise is undefined for this fit range; try a smaller frac
+
+points fitted: 22 of 27 (below 70% of span)
+pair fit   K = 0.3376 +/- 0.0103 DN/e-,  read noise = nan +/- nan e-
+**** Problem 7 ****
+single fit K = 0.4382 +/- 0.0169 DN/e-   (+29.8% vs pair fit)
+**** Problem 8 ****
+full well = 10565 e-, dynamic range = nan stops (log2(full well / read noise))
+**** Problem 5: Size of one patch: (128, 128)
+
+**** Problem 9 ****
+knee = sigma_r^2 = 48.8 +/- 4.4 e- (12.5 DN above black)
+signal range measured: 43 to 12693 e-; 1 of 24 pairs below the knee
+measured / model - 1: median -1.2%, -2.2% at the dimmest, -12.3% at the brightest
+
+**** Problem 10 ****
+First ISO 64 file: images/iPhone16/Lightroom//ISO64_Sunset/APC_0070.dng
+APC_0070.dng: ISO 64, white 4095, black 528 -> span 3567 DN
+NoiseProfile tag (51041) found in IFD0>SubIFD: 1 pair(s)
+  pair 0: S = 8.8581e-05  O = 9.8742e-07  ->  K = 0.3160 DN/e-, sigma_r = 11.22 e-, knee = 125.8 e-   (vendor/yours: K 1.23, read 1.61)
+yours: K = 0.2567 +/- 0.0019 DN/e-, sigma_r = 6.99 +/- 0.32 e-
+
+First ISO 320 file: images/iPhone16/Lightroom//ISO320/APC_0032.dng
+APC_0032.dng: ISO 320, white 4095, black 528 -> span 3567 DN
+NoiseProfile tag (51041) found in IFD0>SubIFD: 1 pair(s)
+  pair 0: S = 3.9261e-04  O = 1.1109e-06  ->  K = 1.4004 DN/e-, sigma_r = 2.68 e-, knee = 7.2 e-   (vendor/yours: K 5.45, read 0.38)
+yours: K = 0.2567 +/- 0.0019 DN/e-, sigma_r = 6.99 +/- 0.32 e-
+
+**** Problem 11 ****
+black level stored in the file: [528, 528, 528, 528]
+ exposure  n  ISO        R        G        B       G2  g patch  var (DN^2)  read (e-)
+  1/10000  5   64   527.43   527.50   527.40   527.50   527.54        3.42       7.21
+   1/4000  4   64   527.43   527.50   527.40   527.50   527.53        3.42       7.20
+   1/1600  5   64   527.44   527.50   527.41   527.50   527.54        3.43       7.21
+   1/1000  5   64   527.43   527.51   527.41   527.51   527.53        3.42       7.20
+      1/4  5   64   527.45   527.51   527.42   527.51   527.53        3.31       7.08
+      1/3  5   64   527.46   527.51   527.43   527.51   527.53        3.33       7.11
+      1/2  5   64   527.47   527.50   527.44   527.50   527.52        3.35       7.13
+        1 15   64   527.50   527.55   527.47   527.55   527.57        3.32       7.10
+
+shortest exposure, channel mean minus file black level (DN): R -0.57, G -0.50, B -0.60, G2 -0.50
+longest exposure 1 s over 8 exposure groups; K = 0.2567 DN/e-
+ channel     slope (DN/s)           e-/s   level at t=0 - black
+       R   +0.0706 +/-0.0035    +0.27 +/- 0.01          -0.57 DN
+       B   +0.0642 +/-0.0059    +0.25 +/- 0.02          -0.59 DN
+   G avg   +0.0429 +/-0.0105    +0.17 +/- 0.04          -0.50 DN
+channels range +0.17 to +0.27 e-/s; upper bound (max channel + 2 s.e.) = 0.30 e-/s -> 0.30 e- accumulated at 1 s
+
+**** Problem 12 ****
+pixels: 64  white: 32  black: 32
+encoded mean              = 0.5000  (128 of 255)
+linearize-average-encode  = 0.7354  (187.52 of 255)
+
+**** Problem 13 ****
+Extracting green plane from raw Bayer mosaic: G at row 0, col 1
+Black level for this channel: 528.0
+green plane (1512, 2016) min/max 0.0 0.111  99.9th percentile 0.1
+
+reduced image 252 x 189 (factor 8, exposure scale 9.964)
+mean abs. diff = 1.023 levels of 255   (max 27.1)
+signed mean (linear route - direct) = +1.023 levels
+edge blocks: 7.6% of the image, mean abs. diff 10.75; 
+	flat blocks: mean abs. diff 0.228
+share of total absolute error in edge blocks: 79.4%
+Extracting green plane from raw Bayer mosaic: G at row 1, col 0
+Black level for this channel: 528.0
+
+reduced image 252 x 189 (factor 8, exposure scale 9.964)
+mean abs. diff = 1.011 levels of 255   (max 27.8)
+signed mean (linear route - direct) = +1.011 levels
+edge blocks: 7.5% of the image, mean abs. diff 10.63; 
+	flat blocks: mean abs. diff 0.229
+share of total absolute error in edge blocks: 79.0%

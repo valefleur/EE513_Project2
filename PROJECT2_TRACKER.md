@@ -2,6 +2,10 @@
 
 Working document, committed with the code. Update the status column as work lands.
 
+Requirements, labels and deliverables below paraphrase, and where in quotation marks quote,
+Prof. James McNames, _Project 2: An Image Signal Processor From Raw_, EE 513, Portland State
+University, Fall 2026 (Canvas), referred to as [[Project 2 assignment|the assignment]].
+
 **Due Tue Dec 1, 2026, 5:00 pm.** 30 points, 15% of the grade. Camera: iPhone 16 Pro Max, 1× main
 camera, Adobe Lightroom DNG (same as Project 1; `EXPECTED_LENS` / [[Lens ID assertion]] still applies).
 
@@ -16,10 +20,10 @@ write-up · **[amb]** ambition points (3 pts; one solid item is enough).
 Ordered by dependency and by points. Do the **[req]** items in this order; skip **[opt]** until the
 report draft exists.
 
-1. ✅ Captures exist: bursts at five ISOs, detail scene, raw + JPEG confirmed (Q2, Q3, Q6).
-   Still to confirm: the detector scenes themselves (Q11).
-2. 🟡 `project2.py` skeleton (done) and **Part 0**: [[Demosaicing]] rescored against the
-   [[Burst averaging|averaged burst]] (code done, needs a run on the real burst).
+1. 🟡 Captures: bursts at five ISOs, detail scene, raw + JPEG all ✅ (Q2, Q3, Q6). The 34+
+   detector scenes are shot but still on the phone: transfer them and check the pairs (Q11).
+2. ✅ `project2.py` skeleton and **Part 0**: [[Demosaicing]] rescored against the
+   [[Burst averaging|averaged burst]], run on `set3_ISO2000` (numbers under Talking points).
 3. ⬜ Part A pipeline as a chain of stage functions, reusing HW4/HW5 code; [[Ablation study|ablation]] table.
 4. ⬜ Part B: reuse the HW7 [[DnCNN]] and training loop; switch training noise to the
    [[Poisson-Gaussian noise model]] fitted per burst ISO (Q4); evaluate on real burst pairs vs.
@@ -31,15 +35,15 @@ report draft exists.
 
 ## Photo shoots
 
-| #   | Capture                | Requirement                                                                                                                            | Status | Notes                                                                                                                      |
-| :-- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :----- | :------------------------------------------------------------------------------------------------------------------------- |
-| 1a  | Burst, high ISO        | ≥ 16 raw frames, tripod, static scene, visibly noisy                                                                                   | ✅     | `Project2/Still-Life/stable/set3_ISO2000` (HW7)                                                                            |
-| 1b  | Bursts, low / mid ISO  | Same scene, more ISO settings across the range                                                                                         | ✅     | 20–25 frames each at ISO 64, 80, 200, 1000, 2000 (Q2). Folder names other than `set3_ISO2000` still needed (Q12)           |
-| 2   | Detail scene           | 1 raw at base ISO, fine high-contrast detail + a strongly saturated color                                                              | ✅     | Any frame of the ISO 64 still-life burst: grass, pine needles, pine cones, leaves, a **red apple**, **orange fungus** (Q6) |
-| 3   | Detector scenes        | 10–20 scenes, raw **and** phone JPEG from one press; people, cars, chairs, bottles, cups, laptops, dogs; some dim / backlit / high ISO | ❓     | Lightroom saves DNG + JPEG from one press (Q3). Are the scenes shot? (Q11)                                                 |
-| 4   | Dark frames            | Lens-capped frames for the [[Hot pixels\|hot/stuck pixel]] map                                                                         | ⬜     | Take ~10 at ISO 2000 (and ISO 64 if time) with the **current** Lightroom settings; 5 minutes (Q4 answer)                   |
-| —   | P1 calibration (reuse) | Black level, saturation, flat field, WB gains, CCM, K, read noise                                                                      | 🟡     | Black, saturation, K, read noise in P1 `results.json`. WB gains and CCM not yet located (Q1)                               |
-| amb | Ultra-wide set         | Flat field, ColorChecker, a burst on the 0.5× camera                                                                                   | ⏸      | Only if doing the ultra-wide ambition item                                                                                 |
+| #   | Capture                | Requirement                                                                                                                            | Status | Notes                                                                                                                                                                          |
+| :-- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :----- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1a  | Burst, high ISO        | ≥ 16 raw frames, tripod, static scene, visibly noisy                                                                                   | ✅     | `Project2/Still-Life/stable/set3_ISO2000` (HW7)                                                                                                                                |
+| 1b  | Bursts, low / mid ISO  | Same scene, more ISO settings across the range                                                                                         | ✅     | 20–25 frames each: `set5_ISO64`, `set4_ISO80`, `set1_ISO200`, `set2_ISO1000`, `set3_ISO2000` (Q2, Q12)                                                                         |
+| 2   | Detail scene           | 1 raw at base ISO, fine high-contrast detail + a strongly saturated color                                                              | ✅     | Any frame of the ISO 64 still-life burst: grass, pine needles, pine cones, leaves, a **red apple**, **orange fungus** (Q6)                                                     |
+| 3   | Detector scenes        | 10–20 scenes, raw **and** phone JPEG from one press; people, cars, chairs, bottles, cups, laptops, dogs; some dim / backlit / high ISO | 🟡     | 34+ shot in Lightroom at varied ISO and shutter speed (Q11). Still to do: transfer, check each DNG has its JPEG and the 1× lens, pick 10–20 including dim / backlit / high ISO |
+| 4   | Dark frames            | Lens-capped frames for the [[Hot pixels\|hot/stuck pixel]] map                                                                         | ⬜     | Take ~10 at ISO 2000 (and ISO 64 if time) with the **current** Lightroom settings; 5 minutes (Q4 answer)                                                                       |
+| —   | P1 calibration (reuse) | Black level, saturation, flat field, WB gains, CCM, K, read noise                                                                      | 🟡     | Black, saturation, K, read noise in P1 `results.json`. Pooled CCM per illuminant round in P1 `output/project1/color/color_matrices.json`; WB gains not saved (Q1, Q13)         |
+| amb | Ultra-wide set         | Flat field, ColorChecker, a burst on the 0.5× camera                                                                                   | ⏸      | Only if doing the ultra-wide ambition item                                                                                                                                     |
 
 ---
 
@@ -59,15 +63,18 @@ report draft exists.
 
 ### Part 0: demosaicing rescored on the averaged burst (Q10)
 
-| Status | Label | Task                                                                                                                                                                                                 | Reuse                                                                                            |
-| :----- | :---- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
-| ✅     | [req] | Four [[Bayer CFA]] planes loaded per frame, aligned on G1 by [[Phase correlation]], averaged in one pass                                                                                             | `burst.load_rggb_planes`, `average_burst_planes` (new) over HW7's `estimate_shift`, `undo_shift` |
-| ✅     | [req] | 2×2 [[Ground truth]] (R, (G1+G2)/2, B) from the average, re-mosaicked, scored with [[Bilinear demosaicing\|bilinear]] and [[Malvar-He-Cutler demosaicing\|MHC]]: [[PSNR]] and [[SSIM]] ± uncertainty | `burst.planes_to_rgb` (= HW4 `quarter_rgb`, tested), HW5 `dm.*`                                  |
-| ✅     | [req] | Residual noise left in the reference, from an even/odd half split                                                                                                                                    | `burst.half_split_sigma` (new), tested against σ/√N                                              |
-| ✅     | [opt] | Same scores against a single-frame reference, to show the ranking flip, and the predicted noise share of each MSE                                                                                    | HW5 `dm.expected_noise_mse`                                                                      |
-| ✅     | [opt] | Cache the burst average (`.npz`) so Part A and reruns skip the 20+ raw reads                                                                                                                         | `project2.burst_average`                                                                         |
-| ⬜     | [req] | **Run on the real burst** and read the "noise share" column. If the averaged reference's share is above ~10%, switch to the ISO 64 burst (Q12)                                                       | `uv run python project2.py --part0`                                                              |
-| ⬜     | [req] | Report paragraph + crop figure (`part0_crop_busiest.png`)                                                                                                                                            | HW5 `crop_figures.plot_crop_comparison`                                                          |
+| Status | Label | Task                                                                                                                                                                                                                                              | Reuse                                                                                            |
+| :----- | :---- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------- |
+| ✅     | [req] | Four [[Bayer CFA]] planes loaded per frame, aligned on G1 by [[Phase correlation]], averaged in one pass                                                                                                                                          | `burst.load_rggb_planes`, `average_burst_planes` (new) over HW7's `estimate_shift`, `undo_shift` |
+| ✅     | [req] | 2×2 [[Ground truth]] (R, (G1+G2)/2, B) from the average, re-mosaicked, scored with [[Bilinear demosaicing\|bilinear]] and [[Malvar-He-Cutler demosaicing\|MHC]]: [[PSNR]] and [[SSIM]] ± uncertainty                                              | `burst.planes_to_rgb` (= HW4 `quarter_rgb`, tested), HW5 `dm.*`                                  |
+| ✅     | [req] | Residual noise left in the reference, from an even/odd half split                                                                                                                                                                                 | `burst.half_split_sigma` (new), tested against σ/√N                                              |
+| ✅     | [opt] | Same scores against a single-frame reference, to show the ranking flip, and the predicted noise share of each MSE                                                                                                                                 | HW5 `dm.expected_noise_mse`                                                                      |
+| ✅     | [opt] | Cache the burst average (`.npz`) so Part A and reruns skip the 20+ raw reads                                                                                                                                                                      | `project2.burst_average`                                                                         |
+| ✅     | [req] | **Run on the real burst**: `set3_ISO2000`, 20 frames. Averaged-reference noise 3.5 DN, noise share of MSE 1%, so ISO 2000 is quiet enough and stays the reference (Q12)                                                                           | `uv run python project2.py --part0`; log in `misc/project2_output.txt`                           |
+| ⬜     | [opt] | Cross-check on the base-ISO burst: does MHC − bilinear stay near 0 dB?                                                                                                                                                                            | One command: `--demosaic-burst images/iPhone16/Lightroom/Project2/Still-Life/stable/set5_ISO64`  |
+| ⬜     | [opt] | Explain why MHC doesn't beat bilinear even against the clean reference (−0.08 ± 0.05 dB): map per-tile MHC − bilinear, check the saturated apple and fungus and the fine grass. A candidate for the assignment's "stage whose cost surprises you" | `metrics.psnr_with_uncertainty(...)["tile_mse"]`; HW5 `dm.find_mhc_worse` (item 18)              |
+| ⬜     | [opt] | Decide whether to commit a cached burst average for graders (TODO in `project2.burst_average`)                                                                                                                                                    | Full cache ≈ 340 MB, above GitHub's 100 MB per-file limit; options in Q14                        |
+| ⬜     | [req] | Report paragraph + crop figure (`part0_crop_busiest.png`)                                                                                                                                                                                         | HW5 `crop_figures.plot_crop_comparison`                                                          |
 
 ### Part A: classical pipeline
 
@@ -76,11 +83,11 @@ report draft exists.
 | ✅     | [req] | [[Black level]] subtraction + saturation (measured 527.45 DN, 4095 DN)                                                                     | `linear_light.raw_to_linear_light`, `demosaic.reference_from_mosaic`                                                         |
 | ⬜     | [req] | [[Defective pixel correction]]: hot/stuck map from dark frames; replace by same-color median                                               | New, small; dark frames from capture 4                                                                                       |
 | 🟡     | [req] | [[Lens shading]] **per Bayer channel** (R, G1, G2, B, not one gray map)                                                                    | `shading.shading_map_from_white`, `remove_shading` (currently quarter-RGB); `burst.rggb_planes` now splits the four channels |
-| ⬜     | [req] | [[White balance]] before demosaic + report paragraph on why the order matters                                                              | `white_balance.gains_from_gray`; P1 gains (Q1)                                                                               |
+| ⬜     | [req] | [[White balance]] before demosaic + report paragraph on why the order matters                                                              | `white_balance.gains_from_gray` (HW4) on the chart round that matches the scene light; P1 didn't save gains (Q1, Q13)        |
 | ✅     | [req] | Bilinear demosaic, from scratch, tested                                                                                                    | `demosaic.bilinear_demosaic`, `tests/test_demosaic.py`                                                                       |
 | ✅     | [req] | MHC demosaic, from scratch, tested                                                                                                         | `demosaic.mhc_demosaic`                                                                                                      |
 | ⬜     | [req] | Edge-aware classical denoiser: [[Non-local means]]                                                                                         | `cv2.fastNlMeansDenoising(Colored)`, as in `make_figures_07.py` (Prof. McNames)                                              |
-| ⬜     | [req] | [[Color correction matrix]] from P1                                                                                                        | P1 pooled CCM (`color_measurement.fit_pooled_matrix`) (Q1)                                                                   |
+| ⬜     | [req] | [[Color correction matrix]] from P1                                                                                                        | Pooled CCM for the matching round from P1 `color_matrices.json` (Q1, Q13)                                                    |
 | ⬜     | [req] | [[Tone curve]] (sRGB)                                                                                                                      | `psu_imaging.linear_to_srgb` (Prof. McNames)                                                                                 |
 | ⬜     | [req] | [[Unsharp masking]]                                                                                                                        | New, few lines; pattern from `psu_imaging.isp`                                                                               |
 | ⬜     | [req] | Ablation table: ≥ 3 stages removed or moved, ΔPSNR vs. ground truth ± uncertainty; include skipping black level; name one surprising stage | Lecture 7 `fig_order_matters()`; `metrics.psnr_difference` for paired ΔPSNR                                                  |
@@ -90,16 +97,16 @@ report draft exists.
 
 ### Part B: learned denoiser
 
-| Status | Label | Task                                                                                                                                                                        | Reuse                                                              |
-| :----- | :---- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------- |
-| ✅     | [req] | Small [[DnCNN]] (6 × 3×3 convs, 32 maps)                                                                                                                                    | `denoiser.SmallDnCNN` (Prof. McNames)                              |
-| ✅     | [req] | Training loop on patch pairs                                                                                                                                                | `denoiser.train_denoiser`, `sample_patch_pairs`                    |
-| ⬜     | [req] | Noise model per burst ISO: fit var = a·s + b on single frames, convert to [[Conversion gain]] K and [[Read noise]]; validate at ISO 64 against P1 (K 0.2532 DN/e⁻, 7.24 e⁻) | `dm.estimate_noise_model` (HW5); see Q4 answer                     |
-| ⬜     | [req] | Synthetic pairs from the Poisson-Gaussian model at each ISO; state count, levels, source of clean images                                                                    | `dm.restore_single_frame_noise` pattern; clean = burst averages    |
-| 🟡     | [req] | Evaluate on **real** held-out burst pairs: PSNR, SSIM, [[LPIPS]] for noisy / NLM / learned, at matched ISO                                                                  | `denoiser.score_denoisers`, `metrics.py`; add `torchmetrics` LPIPS |
-| 🟡     | [req] | Residual noise of the burst-average reference, as a number                                                                                                                  | `burst.half_split_sigma` (Part 0) gives it directly                |
-| 🟡     | [req] | Failure crop: fabricated or erased detail, and how you told which                                                                                                           | HW7 Problems 14–15, `denoiser_figures.py`, `crop_figures.py`       |
-| ⬜     | [req] | Diagnose any loss to NLM honestly (training/test noise mismatch, ISO, [[Lightroom raw processing]] correlating the noise)                                                   | P1 noise-spectrum result (neighbor correlation −0.08)              |
+| Status | Label | Task                                                                                                                                                                        | Reuse                                                                                                                                      |
+| :----- | :---- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| ✅     | [req] | Small [[DnCNN]] (6 × 3×3 convs, 32 maps)                                                                                                                                    | `denoiser.SmallDnCNN` (Prof. McNames)                                                                                                      |
+| ✅     | [req] | Training loop on patch pairs                                                                                                                                                | `denoiser.train_denoiser`, `sample_patch_pairs`                                                                                            |
+| ⬜     | [req] | Noise model per burst ISO: fit var = a·s + b on single frames, convert to [[Conversion gain]] K and [[Read noise]]; validate at ISO 64 against P1 (K 0.2532 DN/e⁻, 7.24 e⁻) | `dm.estimate_noise_model` (HW5); see Q4 answer                                                                                             |
+| ⬜     | [req] | Synthetic pairs from the Poisson-Gaussian model at each ISO; state count, levels, source of clean images                                                                    | `dm.restore_single_frame_noise` pattern; clean = burst averages                                                                            |
+| 🟡     | [req] | Evaluate on **real** held-out burst pairs: PSNR, SSIM, [[LPIPS]] for noisy / NLM / learned, at matched ISO                                                                  | `denoiser.score_denoisers`, `metrics.py`; add `torchmetrics` LPIPS                                                                         |
+| 🟡     | [req] | Residual noise of the burst-average reference, as a number                                                                                                                  | `burst.half_split_sigma`. Part 0 measured 9.8 × 10⁻⁴ linear = 3.5 DN (ISO 2000, 20 frames, RGB reference); redo on the denoising reference |
+| 🟡     | [req] | Failure crop: fabricated or erased detail, and how you told which                                                                                                           | HW7 Problems 14–15, `denoiser_figures.py`, `crop_figures.py`                                                                               |
+| ⬜     | [req] | Diagnose any loss to NLM honestly (training/test noise mismatch, ISO, [[Lightroom raw processing]] correlating the noise)                                                   | P1 noise-spectrum result (neighbor correlation −0.08)                                                                                      |
 
 ### Part C: deployment and the detector
 
@@ -115,13 +122,13 @@ report draft exists.
 
 ### Ambition (pick one; see Q9 answer)
 
-| Status | Label | Task                                                          | Reuse                                                                          |
-| :----- | :---- | :------------------------------------------------------------ | :----------------------------------------------------------------------------- |
-| 🟡     | [amb] | [[Noise2Noise]] from two **real** burst frames vs. supervised | HW7 Problem 8 did it on synthetic Gaussian copies; remaining work in Q9 answer |
-| ⬜     | [amb] | [[INT8 quantization]] of the ONNX model: ΔPSNR and Δlatency   | `onnxruntime.quantization.quantize_static`                                     |
-| ⬜     | [amb] | [[Joint demosaic and denoise]] network vs. separate stages    | `SmallDnCNN` with 4-ch packed Bayer in, 3-ch out                               |
-| ⬜     | [amb] | [[Ultra-wide camera]] through the same pipeline               | P1 ultra-wide geometry run                                                     |
-| ⬜     | [amb] | [[Local tone mapping]], argued not measured                   | —                                                                              |
+| Status | Label | Task                                                          | Reuse                                                                                                                            |
+| :----- | :---- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------- |
+| 🟡     | [amb] | [[Noise2Noise]] from two **real** burst frames vs. supervised | HW7 Problem 8 did it on synthetic Gaussian copies. Do it after the required parts, unless it would change a required result (Q9) |
+| ⬜     | [amb] | [[INT8 quantization]] of the ONNX model: ΔPSNR and Δlatency   | `onnxruntime.quantization.quantize_static`                                                                                       |
+| ⬜     | [amb] | [[Joint demosaic and denoise]] network vs. separate stages    | `SmallDnCNN` with 4-ch packed Bayer in, 3-ch out                                                                                 |
+| ⬜     | [amb] | [[Ultra-wide camera]] through the same pipeline               | P1 ultra-wide geometry run                                                                                                       |
+| ⬜     | [amb] | [[Local tone mapping]], argued not measured                   | —                                                                                                                                |
 
 ---
 
@@ -130,7 +137,7 @@ report draft exists.
 | Status | Item                                                                                                                                           |
 | :----- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
 | ⬜     | Public GitHub repo: README, results table, one-command reproduction, tests, history                                                            |
-| 🟡     | `results2.json` following `misc/results2.template.json` (Part 0 fills the demosaic keys)                                                       |
+| 🟡     | `results2.json` following `misc/results2.template.json` (Part 0 filled the demosaic and camera keys: 9 of 60)                                  |
 | ⬜     | Report, 3–5 pp: ablation table, classical vs. learned, latency, detector results, ≥ 3 crops; every number states its reference and uncertainty |
 | ⬜     | Decisions-and-verification statement, 1 p: decided/rejected, AI tools and uses, how checked, still unsure                                      |
 | ⬜     | Demo video, 2–4 min: pipeline running on a raw file, before/after of one stage, one thing not in the report                                    |
@@ -147,6 +154,13 @@ report draft exists.
    rerun P1's `measure_color` on the ColorChecker images once and cache the result?
    _Answer:_ Python crashed during that run and I forgot to rerun it. The color results are now
    in `./project1_output.txt`.
+   _Reply:_ Thanks. The log has the ΔE tables but prints neither the matrix nor the gains.
+   P1's color step does save the pooled CCM for every illuminant round to
+   `output/project1/color/color_matrices.json`. Please copy that file into this repo as
+   `misc/project1_color_matrices.json` so Part A can load it. The WB gains aren't saved
+   anywhere; Part A will recompute them with HW4's `gains_from_gray` from the chart round that
+   matches the scene light (Q13). _Answer:_ I'm rerunning `hw4.py` and saving that output into
+   `misc/` as well; I don't remember if it prints the white balance gains or not.
 2. **Bursts.** _Answer:_ Sets of 20–25 photos of the same still-life scene at ISO 200, 1000, 2000
    (used for HW7 because it had the most noise), 80 and 64. A close-up of an autumn lawn with pine
    cones, pine needles, large flat leaves, bright orange fungus and a bright red apple. ✅
@@ -163,9 +177,9 @@ report draft exists.
    against P1's photon transfer fit, which gave K 0.2532 DN/e⁻ and 7.24 e⁻. If the two agree,
    the method is validated. If they differ, the gap measures the change in Lightroom processing,
    and that's a report sentence. One caveat: the fit assumes independent pixels, and correlated
-   noise biases it, so the ISO 64 check matters. **Do retake dark frames**, but only for the hot-pixel
+   noise biases it, so the ISO 64 check matters. ==**Do retake dark frames**, but only for the hot-pixel
    map: ~10 lens-capped frames at ISO 2000 with the current settings. Hot pixels scale with
-   gain, so high ISO shows them best. Add ISO 64 if it costs nothing.
+   gain, so high ISO shows them best. Add ISO 64 if it costs nothing.==
 5. **Detector.** torchvision Faster R-CNN (more accurate, slower) or SSDlite (fast)? Fixed threshold
    0.5? _Answer:_
 6. **Detail scene.** _Answer:_ The scene has a red apple; green leaves of grass, dandelion and pine
@@ -191,17 +205,17 @@ report draft exists.
    Recommendation: do Noise2Noise first, because it reuses more code and has more to say.
    Add INT8 if an hour is left. _Answer:_ Let's target doing the Noise2Noise part, but only after
    required parts are complete, unless it would aid in or potentially modify the results of a required
-   part, then let's tackle it just before that part.
+   part, then let's tackle it just before that part. ✅
 10. **Week 1 rescore.** _Answer:_ Let's do this as a "Part 0" of Project 2. ✅ Code done; see Part 0
     table.
 11. **Detector scenes.** Have the 10–20 capture-3 scenes (raw + JPEG, some dim/backlit/high ISO) been
     shot? If not, they are now the longest pole for Part C. _Answer:_ I have 34+ images in the Lightroom
     app that I took for this purpose. They still need to be transfered to the computer. I used different
     ISO and shutter speed settings to take pictures of everyday objects and I'm hoping I won't have to
-    take more.
+    take more. ✅ Enough: the assignment asks for 10–20. Next step is the transfer (photo-shoot row 3).
 12. **Part 0 burst.** `DEMOSAIC_BURST_DIR` defaults to `set3_ISO2000`, as you suggested. I'd lean
-    toward ISO 64: the project page wants the reference noise "far below" the interpolation
-    error, and the ISO 64 still life is also the base-ISO detail scene. The run prints a "noise
+    toward ISO 64: the assignment wants the noise "far enough below the interpolation
+    error", and the ISO 64 still life is also the base-ISO detail scene. The run prints a "noise
     share of MSE" column that settles it. What are the folder names of the other ISO sets?
     _Answer:_
     ```
@@ -213,14 +227,60 @@ report draft exists.
       ├── set4_ISO80
       └── set5_ISO64
     ```
+    _Reply:_ The ISO 2000 run settled it: the averaged reference's noise is 3.5 DN, 1% of each
+    method's MSE, so ISO 2000 stays the reference. An optional ISO 64 cross-check is in the Part 0
+    table. ✅
+13. **Scene lighting.** Under what light were the still life and the detector scenes shot
+    (overcast, shade, sun, indoor LED)? P1 has a CCM for each of florescent, led, incandesent,
+    cloudy1, cloudy2 and shade. Part A will use the closest round's CCM and gains, e.g. cloudy for
+    an overcast lawn. _Answer:_ The still-life shots were all taken outdoors under cloudy skies.
+    The detector scenes were taken under a variety of lighting conditions and I intentionally
+    varied the on-camera white balance (though hopefully the raw processing settings don't apply
+    any white balance; I remember setting that option to 0 in the processing profile) because
+    I thought the assignment wanted tricky photos for the detector. Thankfully, I have about
+    35 photos so I am hoping around 20 of them are useful. I can individually label the lighting
+    conditions each of the detector scene images were taken under if that would be helpful.
+14. **Cached burst average in the repo** (your TODO in `project2.burst_average`). The full cache
+    is about 340 MB: three float64 four-plane means plus frame 0. GitHub refuses files over
+    100 MB. Options:
+    (a) Don't commit it. Share it on Google Drive next to the raw images and link it in the
+    README, so a grader downloads one file and skips the raw reads. This is my recommendation.
+    (b) Commit only the float32 `mean` (about 49 MB). It still bloats the history permanently.
+    (c) Commit a small crop, e.g. 512 × 512 per plane (about 4 MB), good for a demo or a test
+    run but not for the reported numbers. _Answer:_ Hmm, I want to go with option a, but I think
+    the professor said something about doing at least option c. My `output/` folder is already
+    hosted in Google Drive and symlinked to the root of this repo so technically option a is
+    already done. The professor did ask for something like option c. In his own words (which
+    are referring to the entirety of Project 2, not just Part 0)"
+
+    ```
+    Commit enough to run on. One full raw frame is about 11 MB and covers the full-resolution pipeline and the detector stage.
+
+    For the burst work, save a 512 by 512 crop of your 16 frames as a .npy file. That's 8 MB and it exercises the alignment, the averaging, and the training.
+    Your one-command reproduction should run on these, not on the full set.
+
+    Aim to keep the whole repository under 100 MB.
+    ```
 
 ---
 
 ## Talking points (fill in as numbers arrive)
 
-- **Part 0:** single-frame vs. averaged reference. Does MHC − bilinear change sign? Give the noise
-  share of each MSE. This is the [[Ground truth]] lesson: a noisy reference rewards the method that
-  smooths noise.
+- **Part 0 (ISO 2000, 20 frames, 2011 × 1507 reference):** against the averaged reference,
+  bilinear 40.46 ± 0.71 dB and MHC 40.38 ± 0.68 dB; MHC − bilinear = −0.08 ± 0.05 dB (paired),
+  noise share 1%. Against frame 0 alone: −0.30 ± 0.05 dB, noise share 20–26%. Averaging moved the
+  difference 0.22 dB toward MHC, the direction the assignment predicts, but did not flip its sign.
+  This is the [[Ground truth]] lesson: a noisy reference penalizes the method that amplifies
+  noise. The surprise is that with noise removed MHC still only ties.
+  Candidate reasons, to check:
+  - The 2×2 reference samples R, G and B half a pixel apart, which weakens the high-frequency
+    correlation between channels that MHC's correction relies on.
+  - [[Lightroom raw processing]] already sharpened the mosaic.
+  - The saturated apple and fungus break the color-correlation assumption.
+- **Part 0 noise check:** single-frame / averaged noise = 5.29, against √20 = 4.47. Frame 0 is
+  unwarped, while the other frames' sub-pixel warps smooth their noise a little, which raises the
+  ratio. Its std is above its MAD (5.2 × 10⁻³ vs 3.9 × 10⁻³), so frame 0's difference also has
+  heavy tails: edges, or [[Hot pixels]].
 - Ablation: cost of skipping black level vs. the bilinear→MHC gain, in dB, on this camera.
 - Why WB precedes demosaic: MHC's gradient correction mixes channels, so unbalanced channels leak
   color into edges.
@@ -243,3 +303,8 @@ report draft exists.
 - Project 2 (this branch): `project2.py` skeleton; Part 0 (averaged-burst demosaicing reference,
   PSNR/SSIM with uncertainty, half-split residual noise, single-frame comparison, cache);
   `results2.json` writer. Tests in `test_part0.py`, `test_results.py`.
+- Part 0 run on `set3_ISO2000` (log: `misc/project2_output.txt`). Code tidy-up: every import at
+  the top of its module (the torch/ONNX tests keep theirs right after `pytest.importorskip`, and
+  `onnx_export.py` keeps its module-level `try` for the optional ONNX packages). The assignment
+  is credited wherever its text is quoted: `project2.py`, `burst.py`, `metrics.py`,
+  `test_part0.py`, and the HW5–HW7 script headers.

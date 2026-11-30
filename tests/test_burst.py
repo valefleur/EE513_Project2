@@ -1,13 +1,22 @@
 """Tests for my_library/burst.py and green_plane_from_raw.  Run: uv run pytest tests -q"""
+import contextlib
+import io
 import types
 
 import cv2
 import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter, shift as nd_shift  # independent shifter
+from scipy.stats import median_abs_deviation, norm
+from skimage.metrics import peak_signal_noise_ratio
+from skimage.registration import phase_cross_correlation
 
 import my_library.burst as bu
+import my_library.burst_figures as bf
+import my_library.demosaic as dm
 import my_library.linear_light as ll
+import my_library.noise_measurement as nm
+import my_library.report as report
 
 LAYOUTS = {  # color_desc, raw_pattern, indices of the two greens' (row, col) in raster order
     "BGGR": (b"RGBG", [[2, 1], [3, 0]], [(0, 1), (1, 0)]),
@@ -82,7 +91,6 @@ def test_estimate_shift_recovers_known_subpixel_shift(dx, dy):
 def test_estimate_shift_agrees_with_skimage_phase_cross_correlation():
     """Known-good widely used implementation. skimage reports the shift needed to register
     img onto ref (the opposite sign) and needs the same Hann taper to avoid wrap-around."""
-    from skimage.registration import phase_cross_correlation
     ref = _scene(1)
     img = nd_shift(ref, (1.6, -2.4), order=3, mode="reflect").astype(np.float32)   # (dy, dx)
     w = np.outer(np.hanning(ref.shape[0]), np.hanning(ref.shape[1])).astype(np.float32)
@@ -282,7 +290,6 @@ def test_half_iqr_is_0p6745_sigma_for_gaussian_and_ignores_nan():
 
 
 def test_plot_crop_panels_writes_png_and_reports_window(tmp_path):
-    import my_library.burst_figures as bf
     base = _scene(14, (200, 300))
     imgs = [base + 0.01, base, np.roll(base, 1, axis=1)]
     path = str(tmp_path / "p.png")
@@ -294,7 +301,6 @@ def test_plot_crop_panels_writes_png_and_reports_window(tmp_path):
 
 
 def test_report_table_aligns_columns_and_enforces_width(capsys):
-    import my_library.report as report
     report.table(["name", "value [px]"], [["a", "1.5"], ["longer name", "22.25"]], indent=2)
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 4 and all(len(l) <= report.WIDTH for l in lines)
@@ -304,8 +310,6 @@ def test_report_table_aligns_columns_and_enforces_width(capsys):
 
 
 def test_report_say_wraps_at_100_and_pm_formats():
-    import io, contextlib
-    import my_library.report as report
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         report.say("word " * 80, indent=2, hang=2)
@@ -316,7 +320,6 @@ def test_report_say_wraps_at_100_and_pm_formats():
 
 
 # ---- noise from the difference of two aligned frames (problem 4) ------------------------------
-from scipy.stats import median_abs_deviation, norm  # known-good reference implementations
 
 
 def test_std_and_mad_agree_for_gaussian_and_match_scipy():
@@ -392,9 +395,7 @@ def test_tail_statistics_gaussian_fraction_and_edge_concentration():
 
 
 # ---- shift summary and Gaussian noisy copies (problems 2 and 5) --------------------------------
-from skimage.metrics import peak_signal_noise_ratio  # known-good PSNR
 
-import my_library.demosaic as dm
 
 
 def test_shift_summary_picks_median_largest_and_their_own_uncertainty():
@@ -441,7 +442,6 @@ def test_problem4_method_applied_to_the_synthetic_pair_recovers_the_added_sigma(
 
 
 def test_plot_crop_panels_gives_all_difference_panels_one_shared_scale(tmp_path):
-    import my_library.burst_figures as bf
     base = _scene(31, (200, 300))
     noisy = base + 0.05 * np.random.default_rng(0).standard_normal(base.shape)
     better = base + 0.01 * np.random.default_rng(1).standard_normal(base.shape)
@@ -456,14 +456,13 @@ def test_plot_crop_panels_gives_all_difference_panels_one_shared_scale(tmp_path)
 
 
 def test_progress_dots_prints_one_dot_per_step_and_status_lines_within_width(capsys):
-    import my_library.report as rp
-    p = rp.progress_dots(120, every=50)
+    p = report.progress_dots(120, every=50)
     for step in range(1, 121):
         p(step, 1.0 / step)
     out = capsys.readouterr().out
     lines = out.splitlines()
     assert sum(len(l) - len(l.lstrip(".")) for l in lines) == 120               # leading dots: one per step
-    assert len(lines) == 3 and all(len(l) <= rp.WIDTH for l in lines)
+    assert len(lines) == 3 and all(len(l) <= report.WIDTH for l in lines)
     assert lines[0].startswith("." * 50) and "50/120" in lines[0] and "120/120" in lines[2]
 
 
@@ -489,7 +488,6 @@ def test_random_crop_corners_raise_when_the_crops_cannot_fit():
 def test_correlated_noise_has_the_requested_std_and_the_analytic_neighbor_correlation():
     """Analytic: Gaussian-smoothed white noise has autocorrelation = (kernel autocorrelation); known-good: the repo's
     noise_measurement.neighbor_correlation on the field."""
-    import my_library.noise_measurement as nm
     field = bu.correlated_noise((700, 800), 0.03, 1.0, np.random.default_rng(0))
     assert field.std() == pytest.approx(0.03, rel=1e-9) and abs(field.mean()) < 5e-4
     k = cv2.getGaussianKernel(7, 1.0).ravel()                              # the 7-tap kernel cv2 uses for sigma = 1
@@ -524,6 +522,5 @@ def test_leave_one_out_mean_equals_the_mean_of_the_other_frames_and_shifts_psnr_
     res_avg, res_loo = frames[3] - avg, frames[3] - loo
     assert res_avg.std() == pytest.approx(sigma * np.sqrt(1 - 1 / n), rel=0.01)
     assert res_loo.std() == pytest.approx(sigma * np.sqrt(n / (n - 1)), rel=0.01)
-    import my_library.demosaic as dm
     shift = dm.psnr(frames[3], loo, 1.0) - dm.psnr(frames[3], avg, 1.0)
     assert shift == pytest.approx(-20 * np.log10(n / (n - 1)), abs=0.03)                    # about -0.446 dB

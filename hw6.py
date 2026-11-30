@@ -1,3 +1,8 @@
+"""HW6: PyTorch on-ramp.
+
+Where a problem statement appears below, it is quoted or paraphrased from Professor James
+McNames' EE 513 HW6 assignment (Fall 2026); the code and the written answers are mine.
+"""
 import torch
 import torch.nn as nn
 import rawpy as raw

@@ -1,11 +1,16 @@
 """Tests for my_library/denoiser.py. Run with:  uv run pytest tests -q   (needs the 'learning' group)"""
+import re
+
+import numpy as np
 import pytest
+from scipy.ndimage import gaussian_filter
 
 torch = pytest.importorskip("torch")
 nn = torch.nn
 
 import my_library.demosaic as dm
 import my_library.denoiser as dn
+import my_library.denoiser_figures as dnf
 
 
 @pytest.mark.parametrize("c_in,c_out,k", [(1, 4, 3), (1, 48, 3), (48, 48, 3), (32, 1, 3), (3, 16, 5)])
@@ -82,7 +87,7 @@ def test_mermaid_diagram_describes_the_network_and_its_skip_connection():
     assert m.count("Conv 3x3, pad 1") == 6 and m.count("+ ReLU") == 5          # no ReLU after the last layer
     assert "1 → 32 maps" in m and "32 → 1 maps" in m and m.count("32 → 32 maps") == 4
     assert "Y --> L1 --> L2 --> L3 --> L4 --> L5 --> L6" in m and "Y -.->" in m  # chain plus skip edge
-    params = [int(p.replace(",", "")) for p in __import__("re").findall(r"([\d,]+) params", m)]
+    params = [int(p.replace(",", "")) for p in re.findall(r"([\d,]+) params", m)]
     assert sum(params) == dn.num_params(net) == 37_601                         # node labels add up to the total
 
 
@@ -94,11 +99,9 @@ def test_mermaid_diagram_rejects_unsupported_layers():
 
 
 # ---- training the ordinary way (problem 7) -----------------------------------------------------
-import numpy as np
 
 
 def _smooth_image(shape=(160, 220), seed=0):
-    from scipy.ndimage import gaussian_filter
     img = gaussian_filter(np.random.default_rng(seed).random(shape), 6)
     return ((img - img.min()) / np.ptp(img) * 0.6 + 0.2).astype(np.float64)
 
@@ -159,7 +162,6 @@ def test_spike_ratio_is_one_for_a_flat_curve_and_finds_an_injected_spike():
 
 
 def test_plot_loss_curve_writes_png_and_hw6_wrapper_target_exists(tmp_path):
-    import my_library.denoiser_figures as dnf
     p = tmp_path / "loss.png"
     dnf.plot_loss_curve(np.linspace(1, 0.1, 100) + 0.01, str(p), "t", references=[(0.2, "doing nothing"), (0.05, "floor")], smooth=10)
     assert p.stat().st_size > 1_000
@@ -227,7 +229,6 @@ def test_paired_gap_recovers_a_constant_offset_and_its_standard_error():
 
 
 def test_plot_loss_curve_accepts_several_runs_with_a_dashed_shifted_curve(tmp_path):
-    import my_library.denoiser_figures as dnf
     a = np.linspace(1, 0.2, 120) + 0.3
     p = tmp_path / "gap.png"
     dnf.plot_loss_curve({"a": a, "b": a - 0.3, "a shifted": a - 0.3}, str(p), "t",

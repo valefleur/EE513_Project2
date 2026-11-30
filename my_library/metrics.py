@@ -1,12 +1,12 @@
 """metrics.py -- image-quality numbers that carry an uncertainty (Project 2).
 
-Every PSNR or SSIM in Project 2 must say what it was measured against and carry an
-uncertainty. For one image there is no repeat to take a spread over, so the uncertainty here
-is a SCENE-SAMPLING one: split the frame into equal tiles, score each tile, and ask how much
-the whole-frame number would move if the scene's content had been distributed differently.
-It answers "how much does this number depend on which part of the scene was scored", not
-"how much would a reshoot change it". Neighboring tiles share only their boundaries, so they
-are treated as independent.
+The Project 2 assignment (Prof. James McNames, EE 513, Fall 2026, "What to hand in") requires
+that every number say "what it was measured against" and carry an uncertainty. For one image
+there is no repeat to take a spread over, so the uncertainty here is a SCENE-SAMPLING one:
+split the frame into equal tiles, score each tile, and ask how much the whole-frame number
+would move if the scene's content had been distributed differently. It answers "how much does
+this number depend on which part of the scene was scored", not "how much would a reshoot change
+it". Neighboring tiles share only their boundaries, so they are treated as independent.
 
 PSNR follows my_library.demosaic.psnr (no clipping). SSIM is scikit-image's implementation of
 Z. Wang, A. C. Bovik, H. R. Sheikh, E. P. Simoncelli, "Image quality assessment: from error
