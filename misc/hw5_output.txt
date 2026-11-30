@@ -1,0 +1,180 @@
+uv run hw5.py
+
+*~*~*~*~*~*~*~*~*~*~ Problem 1 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 01: APC_0658.dng: CFA pattern BGGR; offset 1 row, 1 column to put red at the top left. Mosaic (3024, 4032) -> (3022, 4030).
+
+*~*~*~*~*~*~*~*~*~*~ Problem 2 ~*~*~*~*~*~*~*~*~*~*
+	black 528 DN, saturation 4095 DN, reference (1511, 2015, 3), range 0.0000 to 0.9840
+DELIVERABLE 02: output/hw5_demosaic/02_reference.png
+
+*~*~*~*~*~*~*~*~*~*~ Problem 3 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 03: round trip PASSED, 3,044,665 of 3,044,665 sampled sites equal the reference exactly (mosaic (1511, 2015), RGGB).
+
+*~*~*~*~*~*~*~*~*~*~ Problem 6 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 06: bilinear demosaic (1511, 2015, 3); measured sites preserved; figure output/hw5_demosaic/06_bilinear.png
+
+*~*~*~*~*~*~*~*~*~*~ Problem 7 ~*~*~*~*~*~*~*~*~*~*
+	MHC range -0.1137 to 1.0185 (outside [0, 1] = overshoot from the negative taps; clipped only for display)
+	The most visible MHC artifact is overshoot with false color: teal or dark green dots on the dark
+	side of an edge, pink on the bright side. This mosaic is not white balanced (mean R/G = 0.35, mean B/G = 0.73),
+	so at a gray edge red steps only about that fraction as far as green; the correction MHC borrows from
+	green is then too big for red and pushes it below zero on the dark side. That is why lecture 7 puts
+	white balance BEFORE demosaicing, and why Project 2 keeps that order.
+DELIVERABLE 07: MHC demosaic (1511, 2015, 3); measured sites preserved; figure output/hw5_demosaic/07_mhc.png
+
+*~*~*~*~*~*~*~*~*~*~ Problem 8 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 08: the four MHC filters, shown x 8 (divide by 8 to apply). Center tap at [2, 2].
+
+G at R/B   (sum = 1.000)
+[[ 0.  0. -1.  0.  0.]
+ [ 0.  0.  2.  0.  0.]
+ [-1.  2.  4.  2. -1.]
+ [ 0.  0.  2.  0.  0.]
+ [ 0.  0. -1.  0.  0.]]
+
+R/B at G, row   (sum = 1.000)
+[[ 0.   0.   0.5  0.   0. ]
+ [ 0.  -1.   0.  -1.   0. ]
+ [-1.   4.   5.   4.  -1. ]
+ [ 0.  -1.   0.  -1.   0. ]
+ [ 0.   0.   0.5  0.   0. ]]
+
+R/B at G, column   (sum = 1.000)
+[[ 0.   0.  -1.   0.   0. ]
+ [ 0.  -1.   4.  -1.   0. ]
+ [ 0.5  0.   5.   0.   0.5]
+ [ 0.  -1.   4.  -1.   0. ]
+ [ 0.   0.  -1.   0.   0. ]]
+
+R at B / B at R   (sum = 1.000)
+[[ 0.   0.  -1.5  0.   0. ]
+ [ 0.   2.   0.   2.   0. ]
+ [-1.5  0.   6.   0.  -1.5]
+ [ 0.   2.   0.   2.   0. ]
+ [ 0.   0.  -1.5  0.   0. ]]
+
+'R/B at G, column' == np.rot90('R/B at G, row'): True
+	LaTeX for the report: output/hw5_demosaic/08_mhc_kernels.txt
+
+*~*~*~*~*~*~*~*~*~*~ Problem 9 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 09: figure output/hw5_demosaic/09_three_panel.png
+
+*~*~*~*~*~*~*~*~*~*~ Problem 10 ~*~*~*~*~*~*~*~*~*~*
+	input: aligned RGGB mosaic from item 1, (3022, 4030), linear light
+DELIVERABLE 10: largest |mine - McNames'| (linear light, full scale = 1)
+	method                          whole frame    at (row, col, ch)    interior*
+	bilinear                          1.110e-16  (0, 1711, 1) border    0.000e+00
+	MHC (mine clipped to [0, 1])      2.969e-01  (0, 2067, 2) border    4.441e-16
+	MHC (mine unclipped)              2.969e-01  (0, 2067, 2) border    5.630e-02
+	* interior excludes the 2-pixel frame. Inside it the methods differ only in the
+	  border rule: mine falls back to bilinear there; professors uses cv2.BORDER_REFLECT,
+	  which copies row 0 into row -1 and so breaks the Bayer phase for 5x5 kernels.
+	Scale: float64 machine epsilon 2.22e-16 = 2^-52; rounding one operation is at most half of it,
+	2^-53 = 1.11e-16; float32 epsilon is 1.19e-07.
+	LaTeX for the report: output/hw5_demosaic/10_compare_to_reference.txt
+
+*~*~*~*~*~*~*~*~*~*~ Problem 12 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 12: measured sites returned unchanged? (exact, bit for bit)
+	input                         implementation                sites  changed  on edge  max |diff|  result
+	re-mosaicked reference (P3)   bilinear (mine)           3,044,665        0        0    0.00e+00  PASS
+	re-mosaicked reference (P3)   MHC (mine)                3,044,665        0        0    0.00e+00  PASS
+	aligned raw mosaic (P1)       bilinear (mine)          12,178,660        0        0    0.00e+00  PASS
+	aligned raw mosaic (P1)       MHC (mine)               12,178,660        0        0    0.00e+00  PASS
+	aligned raw mosaic (P1)       MHC (mine, clip=True)    12,178,660        0        0    0.00e+00  PASS
+	aligned raw mosaic (P1)       bilinear (McNames)       12,178,660    1,022    1,022    1.11e-16  within rounding
+	aligned raw mosaic (P1)       MHC (McNames)            12,178,660    1,022    1,022    1.11e-16  within rounding
+	Mine restore each measured value explicitly (np.where), so they are bit-exact.
+	Any McNames changes sit on the outermost ring: cv2.BORDER_REFLECT duplicates the
+	edge pixel next to itself, so the normalized average there is (6v)/6 or (9v)/9,
+	which can round off by one unit in the last place.
+	LaTeX for the report: output/hw5_demosaic/12_measured_sites.txt
+
+*~*~*~*~*~*~*~*~*~*~ Problem 13 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 13: PSNR vs reference (dB), peak 1.0, 2015x1511 reference
+	method                whole frame   middle (4-px margin)
+	Bilinear                    44.89                  44.86
+	Malvar-He-Cutler            44.50                  44.48
+	MHC - bilinear: -0.39 dB whole frame, -0.39 dB middle
+	(MHC unclipped; clipped to [0, 1] it scores 44.63 dB whole frame)
+	Bilinear             outer ring (0.92% of the pixels) MSE 1.15e-05 vs middle 3.26e-05
+	Malvar-He-Cutler     outer ring (0.92% of the pixels) MSE 1.29e-05 vs middle 3.57e-05
+	Both methods score higher on the whole frame (their ring MSE is lower than the middle's), so the
+	bilinear fallback in the ring is not what raises the whole-frame number; the frame edge is mostly dark,
+	where errors are small. The fallback is still right: cv2.BORDER_REFLECT repeats the edge pixel, so
+	MHC would mix colors in the outer two rows and columns.
+	LaTeX for the report: output/hw5_demosaic/13_psnr.txt
+
+*~*~*~*~*~*~*~*~*~*~ Problem 15 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 15: PSNR vs the quieter reference (dB), peak 1.0, 1007x755
+	method                P13 whole  P13 middle  P15 whole  P15 middle
+	Bilinear                  44.89       44.86      43.45       43.43
+	Malvar-He-Cutler          44.50       44.48      44.46       44.45
+	MHC - bilinear, P13 (single frame): -0.39 dB whole, -0.39 dB middle
+	MHC - bilinear, P15 (quieter)     : +1.01 dB whole, +1.02 dB middle
+	Caution: averaging also halves the resolution. The finest detail is averaged away
+	and what remains spans fewer pixels, which makes demosaicing harder. Both the noise
+	and the difficulty changed; Problem 15b separates the two.
+	LaTeX for the report: output/hw5_demosaic/15_psnr_quieter.txt
+
+*~*~*~*~*~*~*~*~*~*~ Problem 15b (extra) ~*~*~*~*~*~*~*~*~*~*
+	noise model from G1 vs diagonal G2: var(s) = 2.188e-04 * s + 7.805e-08   (s in linear light, full scale 1)
+	  noise std at s = 0.1: 0.0047, at s = 0.5: 0.0105
+	figure: output/hw5_demosaic/15b_noise_model.png
+DELIVERABLE 15b: PSNR (dB, middle, 4-px margin) and MHC - bilinear gap
+	reference              content  noise         bilinear             MHC       MHC - bil
+	single frame (P13)     easier   full     44.86           44.48           -0.39
+	restored noise (15b)   harder   full    42.77 +/- 0.01  43.38 +/- 0.01   0.61 +/- 0.01
+	quieter (P15)          harder   half     43.43           44.45            1.02
+	change in gap, single -> quieter: +1.41 dB
+	  noise effect   (restored -> quieter, content fixed): +0.42 dB
+	  content effect (single -> restored, noise fixed):    +1.00 dB
+	  (+/- 0.01 dB from the added noise, std over 5 seeds)
+	LaTeX for the report: output/hw5_demosaic/15b_noise_vs_content.txt
+
+*~*~*~*~*~*~*~*~*~*~ Problem 16 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 16: noise gain = sum of squared filter weights
+	missing value       bilinear       MHC  MHC / bil   in dB
+	G at R/B              0.2500    0.5625      2.25x    +3.5
+	R/B at G, row         0.5000    0.9922      1.98x    +3.0
+	R/B at G, column      0.5000    0.9922      1.98x    +3.0
+	R at B / B at R       0.2500    0.9531      3.81x    +5.8
+	MHC - bilinear gap: -0.39 dB single frame (P13), +1.02 dB quieter (P15), middle of frame
+	The ratios above are for the MISSING values only. PSNR averages over all values: the measured sites
+	(1/3 of them) have no error, and the reference's own noise at each missing site is error for either
+	method. With both included, MHC's expected noise-only MSE is 1.36x bilinear's (1.35 dB),
+	not the 2.0-3.8x of the table (gain only: 2.33x).
+	Halving the noise std quarters the noise variance; Problem 15b splits the swing into noise and content.
+	LaTeX for the report: output/hw5_demosaic/16_noise_gain.txt
+
+*~*~*~*~*~*~*~*~*~*~ Problem 17 ~*~*~*~*~*~*~*~*~*~*
+	straight-edge candidates (structure tensor, within 10 deg of an axis; polarity near 1 = one edge, near 0 = two parallel edges of opposite sign):
+	  0: center row   894, col  1007  horizontal tilt  +7.9 deg  coherence 0.97  polarity 0.78
+	  1: center row   897, col   984  horizontal tilt  +8.0 deg  coherence 0.97  polarity 0.80
+	  2: center row   671, col  1085  vertical   tilt  -7.4 deg  coherence 0.96  polarity 0.79
+	  3: center row   891, col  1031  horizontal tilt  +7.6 deg  coherence 0.96  polarity 0.76
+	  4: center row   889, col  1056  horizontal tilt  +7.5 deg  coherence 0.96  polarity 0.73
+DELIVERABLE 17: horizontal edge, tilt +7.9 deg at row 870, col 983; mean |error| in crop: bilinear 6.185e-03, MHC 7.084e-03; figure output/hw5_demosaic/17_edge_crops.png
+
+*~*~*~*~*~*~*~*~*~*~ Problem 18 ~*~*~*~*~*~*~*~*~*~*
+DELIVERABLE 18: places where MHC is worse than bilinear (loss > 0 dB = MHC worse; hint is a heuristic, check the figure)
+Reference image size: 2015x1511 | crop size: 48x48
+	found by          row   col  loss dB  level  peak chroma coher. radius  hint
+	difference #1     388   391    +1.23  0.773  0.98   0.17   0.78   0.54  near clipping
+	                figure output/hw5_demosaic/18_mhc_worse_1.png
+	difference #2     629   599    +1.81  0.475  0.57   0.15   0.91   0.32  edge or line
+	                figure output/hw5_demosaic/18_mhc_worse_2.png
+	difference #3     360  1951    +1.28  0.408  0.86   0.26   0.27   0.82  edge near a corner (lateral CA?)
+	                figure output/hw5_demosaic/18_mhc_worse_3.png
+	difference #4     939   844    +1.49  0.575  0.62   0.10   0.14   0.20  fine texture
+	                figure output/hw5_demosaic/18_mhc_worse_4.png
+	ratio #1          719   574    +3.86  0.174  0.51   0.49   0.95   0.33  colored edge
+	                figure output/hw5_demosaic/18_mhc_worse_5.png
+	ratio #3           34    54    +2.18  0.004  0.06   1.00   0.24   0.92  dark and flat (noise)
+	                figure output/hw5_demosaic/18_mhc_worse_6.png
+	by hand #1        526  1356    +0.62  0.307  0.51   0.69   0.83   0.34  colored edge
+	                figure output/hw5_demosaic/18_mhc_worse_7.png
+	by hand #2        476  1491    -0.06  0.025  0.31   0.61   0.63   0.45  colored edge
+	                figure output/hw5_demosaic/18_mhc_worse_8.png
+	by hand #3        426  1456    +0.77  0.069  0.15   0.60   0.43   0.45  colored edge
+	                figure output/hw5_demosaic/18_mhc_worse_9.png
+	LaTeX for the report: output/hw5_demosaic/18_mhc_worse.txt

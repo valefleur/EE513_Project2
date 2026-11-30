@@ -201,12 +201,26 @@ def align_to_first(stack, interpolation=cv2.INTER_LINEAR):
     shifts : (N, 2) array of (dx, dy) in pixels, row 0 = (0, 0)
     responses : (N,) phase-correlation peak heights (row 0 = NaN, nothing was measured)
     """
+    shifts, responses = measure_shifts(stack)
+    return apply_shifts(stack, shifts, interpolation), shifts, responses
+
+
+def measure_shifts(stack):
+    """(dx, dy) of every frame of a (N, H, W) stack relative to frame 0, by estimate_shift.
+
+    Split out of align_to_first so a caller can measure without warping.
+
+    Returns
+    -------
+    shifts : (N, 2) array of (dx, dy) in pixels, row 0 = (0, 0)
+    responses : (N,) phase-correlation peak heights (row 0 = NaN, nothing was measured)
+    """
     shifts = np.zeros((len(stack), 2))
     responses = np.full(len(stack), np.nan)
     for i in range(1, len(stack)):
         dx, dy, resp = estimate_shift(stack[0], stack[i])
         shifts[i], responses[i] = (dx, dy), resp
-    return apply_shifts(stack, shifts, interpolation), shifts, responses
+    return shifts, responses
 
 
 def valid_margin(shifts):
@@ -555,3 +569,163 @@ def leave_one_out_mean(average, frame, n_frames):
     so the PSNR against the independent reference is LOWER by 20 log10(N / (N - 1)) dB (0.45 dB for N = 20).
     """
     return (n_frames * np.asarray(average, np.float64) - np.asarray(frame, np.float64)) / (n_frames - 1)
+
+
+# ---------------------------------------------------------------------------
+# Project 2, Part 0: a full-color burst average for the demosaicing ground truth
+# ---------------------------------------------------------------------------
+# The project page asks for the 2x2 quarter-resolution reference to be built from the
+# AVERAGED burst, not one frame. Averaging the four Bayer planes separately gives exactly the
+# R, G1, G2, B values that the 2x2 construction needs, with no full-resolution intermediate:
+# a scene translation of (dx, dy) plane pixels moves every plane by the same (dx, dy) on its
+# own half-resolution grid, so one shift, measured on G1, aligns all four.
+# Attribution: averaging aligned frames per Professor James McNames' HW7 assignment; the 2x2
+# reference per his Project 2 page and 07_build_an_isp.ipynb (via my_library.demosaic).
+
+RGGB_PLANES = ("R", "G1", "G2", "B")
+
+
+def rggb_planes(mosaic_rggb):
+    """Split an RGGB mosaic into its four sub-sampled color planes.
+
+        R  = m[0::2, 0::2]    G1 = m[0::2, 1::2]
+        G2 = m[1::2, 0::2]    B  = m[1::2, 1::2]
+
+    Parameters
+    ----------
+    mosaic_rggb : 2-D array with even height and width, RGGB (from dm.align_to_rggb).
+
+    Returns
+    -------
+    array (4, H/2, W/2) in RGGB_PLANES order, same dtype as the input.
+    """
+    m = np.asarray(mosaic_rggb)
+    if m.shape[0] % 2 or m.shape[1] % 2:
+        raise ValueError(f"mosaic must have even height and width, got {m.shape}")
+    return np.stack([m[0::2, 0::2], m[0::2, 1::2], m[1::2, 0::2], m[1::2, 1::2]])
+
+
+def planes_to_rgb(planes):
+    """Four RGGB planes -> the quarter-resolution RGB reference, nothing interpolated.
+
+        rgb[i, j] = ( R[i, j],  (G1[i, j] + G2[i, j]) / 2,  B[i, j] )
+
+    Identical to ll.quarter_rgb on the mosaic the planes came from (tested).
+
+    Parameters
+    ----------
+    planes : array (4, h, w), RGGB_PLANES order.
+
+    Returns
+    -------
+    float64 array (h, w, 3), channel order R, G, B.
+    """
+    p = np.asarray(planes, np.float64)
+    return np.stack([p[0], (p[1] + p[2]) / 2, p[3]], axis=-1)
+
+
+def load_rggb_planes(path, black_level, saturation):
+    """One raw file -> its four color planes in linear light, unclipped.
+
+    Linear light x = (DN - black) / (saturation - black) (ll.raw_to_linear_light). Not
+    clipped: the planes are about to be averaged, and clipping the noise below black would
+    bias dark pixels upward. The mosaic is cropped to RGGB first (dm.align_to_rggb), so a
+    BGGR sensor such as the iPhone's loses one row and one column.
+
+    Parameters
+    ----------
+    path : path-like raw file.
+    black_level, saturation : float, DN (measured in Project 1, not the file tags).
+
+    Returns
+    -------
+    planes : float32 array (4, h, w), RGGB_PLANES order.
+    pattern : str, the file's own CFA pattern (e.g. "BGGR").
+    """
+    with rawpy.imread(str(path)) as raw:
+        pattern = dm.cfa_pattern(raw)
+        mosaic = dm.align_to_rggb(raw.raw_image_visible, dm.rggb_offset(pattern))
+        lin = ll.raw_to_linear_light(mosaic, black_level, saturation, clip=False)
+    return rggb_planes(lin).astype(np.float32), pattern
+
+
+def average_burst_planes(frames, interpolation=cv2.INTER_LINEAR):
+    """Align and average a burst of four-plane frames in one pass, keeping one frame in memory.
+
+    For each frame k: measure its shift (dx_k, dy_k) against frame 0 on the G1 plane
+    (estimate_shift, phase correlation), undo it on all four planes (undo_shift), and add the
+    result to three running sums: all frames, even-numbered frames, odd-numbered frames.
+
+        mean      = (1/N)   sum_k aligned_k
+        mean_even = (1/N_e) sum_{k even} aligned_k,   mean_odd likewise
+
+    With independent noise of variance s^2 per frame, var(mean) = s^2 / N. The two half means
+    are independent of each other, so their difference measures the noise left in `mean`
+    without any scene content (see half_split_sigma).
+
+    Parameters
+    ----------
+    frames : iterable of float arrays (4, h, w), e.g. a generator over load_rggb_planes, so the
+        whole burst never sits in memory. At least two frames.
+    interpolation : cv2 flag for undo_shift.
+
+    Returns
+    -------
+    dict with
+        "mean", "mean_even", "mean_odd" : float64 (4, h, w)
+        "first" : float32 (4, h, w), frame 0 as loaded (the single-frame comparison)
+        "n", "n_even", "n_odd" : int
+        "shifts" : (N, 2) (dx, dy) per frame in plane pixels, row 0 = (0, 0)
+        "responses" : (N,) phase-correlation peaks, row 0 = NaN
+    """
+    acc = acc_even = acc_odd = first = None
+    shifts, responses = [], []
+    for k, planes in enumerate(frames):
+        planes = np.asarray(planes, np.float32)
+        if first is None:
+            first = planes.copy()
+            acc, acc_even, acc_odd = (np.zeros(planes.shape, np.float64) for _ in range(3))
+            dx = dy = 0.0
+            responses.append(np.nan)
+            aligned = planes
+        else:
+            dx, dy, resp = estimate_shift(first[1], planes[1])
+            responses.append(resp)
+            aligned = np.stack([undo_shift(p, dx, dy, interpolation) for p in planes])
+        shifts.append((dx, dy))
+        acc += aligned
+        (acc_even if k % 2 == 0 else acc_odd)[...] += aligned
+    n = len(shifts)
+    if n < 2:
+        raise ValueError("need at least two frames to average a burst")
+    n_even, n_odd = (n + 1) // 2, n // 2
+    return {"mean": acc / n, "mean_even": acc_even / n_even, "mean_odd": acc_odd / n_odd,
+            "first": first, "n": n, "n_even": n_even, "n_odd": n_odd,
+            "shifts": np.asarray(shifts, float), "responses": np.asarray(responses, float)}
+
+
+def half_split_sigma(mean_a, mean_b, n_a, n_b):
+    """Noise standard deviation left in the mean of all n_a + n_b frames, from two half means.
+
+    Math: with per-frame noise variance s^2, independent between frames,
+        d = mean_a - mean_b           has   var(d)     = s^2 (1/n_a + 1/n_b)   (scene cancels)
+        mean of all N = n_a + n_b     has   var(mean)  = s^2 / N
+    so  sigma_mean = sigma_d / sqrt(N (1/n_a + 1/n_b)),  = sigma_d / 2 when n_a = n_b.
+
+    Both a classical (std) and a robust (MAD) estimate of sigma_d are returned
+    (std_and_mad_sigma). They agree for pure Gaussian noise; std > mad means a few large
+    differences, e.g. residual misalignment at edges. The std is the one that adds to an MSE.
+
+    Parameters
+    ----------
+    mean_a, mean_b : arrays of the same shape (any: planes or RGB), the two half means.
+    n_a, n_b : int, frames in each half.
+
+    Returns
+    -------
+    (sigma_std, sigma_mad) : floats, in the units of the inputs.
+    """
+    d = np.asarray(mean_a, np.float64) - np.asarray(mean_b, np.float64)
+    scale = np.sqrt((n_a + n_b) * (1 / n_a + 1 / n_b))
+    s_std, s_mad = std_and_mad_sigma(d)
+    return s_std / scale, s_mad / scale

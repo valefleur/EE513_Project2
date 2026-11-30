@@ -210,3 +210,73 @@ Photon transfer fit below 10% of span (14 pairs, ISO 64):
 
 =================== color ===================
 Reference: ColorChecker24 - After November 2014. patch 1 = dark skin, patch 19 = white 9.5 (.05 D), all 24 names match
+lens_id assertion (Prof. McNames, Project 1 page) over 19 chart files:
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+Camera identity (19 files agree)
+  file                 APC_0220.dng
+  lens_model           iPhone 16 Pro Max back camera 6.765mm f/1.78
+  focal_length_mm      6.765
+  focal_length_35mm    24
+  make                 Apple
+  model                iPhone 16 Pro Max
+  software             Adobe Lightroom 11.6.10 (iOS)
+  cfa_pattern          BGGR
+  raw_ifd_where        IFD0>SubIFD
+  size_rawpy_visible   (4032, 3024)
+  size_raw_ifd         (4032, 3024)
+  size_default_crop    (4032, 3024)
+  active_area          (0, 0, 3024, 4032)
+  florescent: patch 19 (white) is clipped on every chart, so there are no ratios to white; exposure comes from the usable grays
+  florescent: flare (gain + offset fit to the neutrals) +1.1% of white; white patch clipped
+  led: neutrals / white vs published (mean over 3 charts): 20 +10.7%, 21 +17.4%, 22 +14.6%, 23 +12.9%, 24 +21.1%; white patch reads -11.7% vs the six-gray fit
+  led: flare (gain + offset fit to the neutrals) +0.6% of white; white patch -10.7% from that line (beyond flare)
+  incandesent: neutrals / white vs published (mean over 3 charts): 20 +10.7%, 21 +14.6%, 22 +7.9%, 23 -0.2%, 24 -1.8%; white patch reads -5.3% vs the six-gray fit
+  incandesent: flare (gain + offset fit to the neutrals) -0.6% of white; white patch -10.8% from that line (beyond flare)
+  cloudy1: neutrals / white vs published (mean over 4 charts): 20 +12.4%, 21 +19.5%, 22 +18.6%, 23 +29.6%, 24 +31.5%; white patch reads -15.4% vs the six-gray fit
+  cloudy1: flare (gain + offset fit to the neutrals) +1.3% of white; white patch -11.3% from that line (beyond flare)
+  cloudy2: neutrals / white vs published (mean over 3 charts): 20 +9.9%, 21 +12.6%, 22 +10.8%, 23 +26.2%, 24 +26.8%; white patch reads -13.0% vs the six-gray fit
+  cloudy2: flare (gain + offset fit to the neutrals) +1.0% of white; white patch -8.8% from that line (beyond flare)
+  shade: neutrals / white vs published (mean over 3 charts): 20 +12.1%, 21 +19.6%, 22 +22.8%, 23 +31.2%, 24 +26.7%; white patch reads -16.4% vs the six-gray fit
+  shade: flare (gain + offset fit to the neutrals) +1.7% of white; white patch -11.5% from that line (beyond flare)
+
+CIEDE2000 (exposure from all six grays), mean over charts, sample std and standard error of the mean:
+      round  charts  mean_before_mean  mean_before_std  mean_after_mean  mean_after_std  worst_after_mean  worst_after_std      worst_patch  mean_after_sem  pooled_after_mean  pooled_after_std  pooled_worst_mean  flare_pct
+ florescent       3             11.47             0.63             4.71            0.17              8.51             1.05         7 orange            0.10               4.77              0.13               8.20       1.09
+        led       3             12.38             0.07             3.47            0.05              6.90             0.52  8 purplish blue            0.03               3.47              0.09               7.15       0.61
+incandesent       3             12.81             0.15             4.07            0.08              8.15             0.37   6 bluish green            0.05               4.08              0.18               8.30      -0.64
+    cloudy1       4             11.14             0.22             3.64            0.57              8.30             1.45 12 orange yellow            0.28               3.51              0.30               8.38       1.34
+    cloudy2       3             11.23             0.10             3.29            0.21              7.23             0.50         14 green            0.12               3.27              0.08               7.21       0.97
+      shade       3             10.96             0.09             3.02            0.12              5.95             0.84         7 orange            0.07               3.04              0.03               6.13       1.67
+
+Per-patch CIEDE2000, led round, mean +/- sd over 3 charts (after = the pooled matrix, the CCM):
+   1 dark skin       before 13.73 +/- 0.21   after  2.14 +/- 0.32
+   2 light skin      before 15.64 +/- 0.26   after  3.22 +/- 0.58
+   3 blue sky        before  2.55 +/- 0.08   after  2.63 +/- 0.73
+   4 foliage         before 16.64 +/- 0.45   after  2.86 +/- 0.52
+   5 blue flower     before  4.39 +/- 0.22   after  1.95 +/- 0.56
+   6 bluish green    before 19.50 +/- 0.36   after  4.80 +/- 0.94
+   7 orange          before 15.00 +/- 0.29   after  5.04 +/- 0.80
+   8 purplish blue   before  3.15 +/- 1.44   after  6.76 +/- 1.19
+   9 moderate red    before 14.10 +/- 0.06   after  3.55 +/- 0.22
+  10 purple          before  9.14 +/- 0.19   after  4.46 +/- 0.33
+  11 yellow green    before 20.89 +/- 0.24   after  2.21 +/- 0.67
+  12 orange yellow   before 16.90 +/- 0.36   after  3.02 +/- 1.44
+  13 blue            before  2.69 +/- 0.32   after  4.96 +/- 0.27
+  14 green           before 21.50 +/- 0.23   after  4.34 +/- 0.33
+  15 red             before 14.30 +/- 0.14   after  6.60 +/- 0.17
+  16 yellow          before 19.70 +/- 0.02   after  2.17 +/- 0.28
+  17 magenta         before 13.18 +/- 0.25   after  2.83 +/- 0.64
+  18 cyan            before 14.68 +/- 0.25   after  5.40 +/- 0.25
+  19 white           before 14.60 +/- 0.14   after  2.38 +/- 0.36
+  20 neutral 8       before 11.83 +/- 0.14   after  3.07 +/- 0.91
+  21 neutral 6.5     before 10.32 +/- 0.12   after  3.52 +/- 0.43
+  22 neutral 5       before  9.19 +/- 0.09   after  2.43 +/- 0.29
+  23 neutral 3.5     before  7.36 +/- 0.14   after  1.28 +/- 0.17
+  24 black           before  6.12 +/- 0.25   after  1.67 +/- 0.42
+
+Datasheet color values from the led round (after = pooled CCM):
+  (HW4 used --color-exposure white; run with it to compare against HW4)
+
+Wrote 7 entries to /Users/user/src/Public/EE513_Project1/results.json
+results.json: 33 of 34 entries complete (97%), 1 still open:
+  black_level_dn: value 528.0 has no uncertainty yet
