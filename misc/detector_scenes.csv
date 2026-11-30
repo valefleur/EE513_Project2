@@ -1,44 +1,44 @@
 stem,raw_file,jpeg_file,iso,exposure_s,shutter,use,lighting,objects,hard,notes
-APC_0689,APC_0689.dng,APC_0689.JPG,250,0.003125,1/320 s,,,,,
-APC_0690,APC_0690.dng,APC_0690.JPG,3200,0.008,1/125 s,,,,,
-APC_0836,APC_0836.dng,APC_0836.JPG,64,0.008,1/125 s,,,,,
-APC_0837,APC_0837.dng,APC_0837.JPG,64,0.008,1/125 s,,,,,
-APC_0838,APC_0838.dng,APC_0838.JPG,160,0.02,1/50 s,,,,,
-APC_0839,APC_0839.dng,APC_0839.JPG,160,0.0015625,1/640 s,,,,,
-APC_0840,APC_0840.dng,APC_0840.JPG,160,0.0015625,1/640 s,,,,,
-APC_0841,APC_0841.dng,APC_0841.JPG,160,0.0015625,1/640 s,,,,,
-APC_0842,APC_0842.dng,APC_0842.JPG,160,0.0015625,1/640 s,,,,,
-APC_0843,APC_0843.dng,APC_0843.JPG,160,0.0001,1/10000 s,,,,,
-APC_0844,APC_0844.dng,APC_0844.JPG,160,0.0001,1/10000 s,,,,,
-APC_0845,APC_0845.dng,APC_0845.JPG,160,0.0001,1/10000 s,,,,,
-APC_0846,APC_0846.dng,APC_0846.JPG,4000,0.0001,1/10000 s,,,,,
-APC_0847,APC_0847.dng,APC_0847.JPG,6400,0.0001,1/10000 s,,,,,
-APC_0848,APC_0848.dng,APC_0848.JPG,200,0.002,1/500 s,,,,,
-APC_0849,APC_0849.dng,APC_0849.JPG,64,0.01,1/100 s,,,,,
-APC_0850,APC_0850.dng,APC_0850.JPG,64,0.0025,1/400 s,,,,,
-APC_0851,APC_0851.dng,APC_0851.JPG,64,0.0025,1/400 s,,,,,
-APC_0852,APC_0852.dng,APC_0852.JPG,64,0.0025,1/400 s,,,,,
-APC_0853,APC_0853.dng,APC_0853.JPG,500,0.0025,1/400 s,,,,,
-APC_0854,APC_0854.dng,APC_0854.JPG,4000,0.000125,1/8000 s,,,,,
-APC_0856,APC_0856.dng,APC_0856.JPG,4000,0.000125,1/8000 s,,,,,
-APC_0857,APC_0857.dng,APC_0857.JPG,10000,0.000125,1/8000 s,,,,,
-APC_0858,APC_0858.dng,APC_0858.JPG,100,0.008,1/125 s,,,,,
-APC_0860,APC_0860.dng,APC_0860.JPG,125,0.0002,1/5000 s,,,,,
-APC_0861,APC_0861.dng,APC_0861.JPG,64,0.001,1/1000 s,,,,,
-APC_0862,APC_0862.dng,APC_0862.JPG,160,0.001,1/1000 s,,,,,
-APC_0865,APC_0865.dng,APC_0865.JPG,5000,0.000125,1/8000 s,,,,,
-APC_0867,APC_0867.dng,APC_0867.JPG,5000,0.000125,1/8000 s,,,,,
-APC_0872,APC_0872.dng,APC_0872.JPG,10000,0.06666666666666667,1/15 s,,,,,
-APC_0873,APC_0873.dng,APC_0873.JPG,1000,0.0001,1/10000 s,,,,,
-APC_0875,APC_0875.dng,APC_0875.JPG,400,0.005,1/200 s,,,,,
-APC_0885,APC_0885.dng,APC_0885.JPG,2500,0.0008,1/1250 s,,,,,
-APC_0887,APC_0887.dng,APC_0887.JPG,2500,0.0015625,1/640 s,,,,,
-APC_0888,APC_0888.dng,APC_0888.JPG,2500,0.00015625,1/6400 s,,,,,
-APC_0893,APC_0893.dng,APC_0893.JPG,500,0.002,1/500 s,,,,,
-APC_0894,APC_0894.dng,APC_0894.JPG,500,0.002,1/500 s,,,,,
-APC_0895,APC_0895.dng,APC_0895.JPG,500,0.002,1/500 s,,,,,
-APC_0896,APC_0896.dng,APC_0896.JPG,500,0.002,1/500 s,,,,,
-APC_0897,APC_0897.dng,APC_0897.JPG,500,0.002,1/500 s,,,,,
-APC_0898,APC_0898.dng,APC_0898.JPG,500,0.002,1/500 s,,,,,
-APC_0901,APC_0901.dng,APC_0901.JPG,2500,0.00025,1/4000 s,,,,,
-APC_0903,APC_0903.dng,APC_0903.JPG,10000,0.00025,1/4000 s,,,,,
+APC_0689,APC_0689.dng,APC_0689.jpg,250,0.003125,1/320 s,y,florescent,cup,,
+APC_0690,APC_0690.dng,APC_0690.jpg,3200,0.008,1/125 s,y,led,car,night time; noisy,
+APC_0836,APC_0836.dng,APC_0836.jpg,64,0.008,1/125 s,y,shade,apple,,
+APC_0837,APC_0837.dng,APC_0837.jpg,64,0.008,1/125 s,n,,,,flowers aren't common objects
+APC_0838,APC_0838.dng,APC_0838.jpg,160,0.02,1/50 s,n,cloudy,,over-exposed,flowers;rose;repeat
+APC_0839,APC_0839.dng,APC_0839.jpg,160,0.0015625,1/640 s,n,cloudy,,,rose;repeat
+APC_0840,APC_0840.dng,APC_0840.jpg,160,0.0015625,1/640 s,n,cloudy,,,rose;repeat
+APC_0841,APC_0841.dng,APC_0841.jpg,160,0.0015625,1/640 s,n,cloudy,,,rose;repeat
+APC_0842,APC_0842.dng,APC_0842.jpg,160,0.0015625,1/640 s,n,cloudy,,,rose;repeat
+APC_0843,APC_0843.dng,APC_0843.jpg,160,0.0001,1/10000 s,y,cloudy,car,backlight,trees aren't common objects
+APC_0844,APC_0844.dng,APC_0844.jpg,160,0.0001,1/10000 s,n,shade,,,pumpkin
+APC_0845,APC_0845.dng,APC_0845.jpg,160,0.0001,1/10000 s,n,cloudy,apple,low ISO,repeat
+APC_0846,APC_0846.dng,APC_0846.jpg,4000,0.0001,1/10000 s,y,cloudy,apple,noisy,repeat
+APC_0847,APC_0847.dng,APC_0847.jpg,6400,0.0001,1/10000 s,n,cloudy,,tilted,stone moss and leaves aren't common objects
+APC_0848,APC_0848.dng,APC_0848.jpg,200,0.002,1/500 s,n,shade,,,fences aren't common objects
+APC_0849,APC_0849.dng,APC_0849.jpg,64,0.01,1/100 s,n,cloudy,,under-exposed,stone is not a common object;repeat
+APC_0850,APC_0850.dng,APC_0850.jpg,64,0.0025,1/400 s,n,cloudy,,,stone is not a common object;repeat
+APC_0851,APC_0851.dng,APC_0851.jpg,64,0.0025,1/400 s,n,cloudy,,,stone moss and leaves aren't common objects
+APC_0852,APC_0852.dng,APC_0852.jpg,64,0.0025,1/400 s,n,florescent,laptop;keyboard;mouse,under-exposed;florescent-lit room with large windows to cloudy sky,repeat
+APC_0853,APC_0853.dng,APC_0853.jpg,500,0.0025,1/400 s,y,florescent,laptop;keyboard;mouse,florescent-lit room with large windows to cloudy sky,repeat
+APC_0854,APC_0854.dng,APC_0854.jpg,4000,0.000125,1/8000 s,y,florescent,mouse,florescent-lit room with large windows to cloudy sky,
+APC_0856,APC_0856.dng,APC_0856.jpg,4000,0.000125,1/8000 s,y,cloudy,car;bicycle;truck,noisy;jpg zoomed,
+APC_0857,APC_0857.dng,APC_0857.jpg,10000,0.000125,1/8000 s,y,florescent,cup;sports ball,florescent-lit room with large windows to cloudy sky,seriously? 'baseball glove' and 'baseball bat' are in COCO but not 'baseball'? It's more distinctive than 'person'. I really would have liked to have researched this this before doing the code for this project...
+APC_0858,APC_0858.dng,APC_0858.jpg,100,0.008,1/125 s,n,,,,
+APC_0860,APC_0860.dng,APC_0860.jpg,125,0.0002,1/5000 s,n,cloudy,bicycle,,rock and grass aren't common objects;repeat
+APC_0861,APC_0861.dng,APC_0861.jpg,64,0.001,1/1000 s,n,cloudy,,,rock leaves and shoes aren't common objects
+APC_0862,APC_0862.dng,APC_0862.jpg,160,0.001,1/1000 s,n,cloudy,car,,flowers grass and leaves aren't common objects
+APC_0865,APC_0865.dng,APC_0865.jpg,5000,0.000125,1/8000 s,y,cloudy,car;cat;parking meter;traffic light;,,traffic light not in zoomed in jpg
+APC_0867,APC_0867.dng,APC_0867.jpg,5000,0.000125,1/8000 s,y,incandesent,cup,night time; noisy,
+APC_0872,APC_0872.dng,APC_0872.jpg,10000,0.06666666666666667,1/15 s,y,led,motorcycle;car,very over-exposed,what light type is closest to halogen headlights? Add a TODO task to double check the street lighting type on this block
+APC_0873,APC_0873.dng,APC_0873.jpg,1000,0.0001,1/10000 s,y,florescent,carrot,,trees hats and snowmen aren't common objects
+APC_0875,APC_0875.dng,APC_0875.jpg,400,0.005,1/200 s,y,led,bird,,
+APC_0885,APC_0885.dng,APC_0885.jpg,2500,0.0008,1/1250 s,y,led,bus;car;truck,,Add a TODO to ask my SIL what lighting is in her living room and kitchen.  It's probably led in the living room and florescent in the kitchen
+APC_0887,APC_0887.dng,APC_0887.jpg,2500,0.0015625,1/640 s,n,led,truck,,fish aren't common objects
+APC_0888,APC_0888.dng,APC_0888.jpg,2500,0.00015625,1/6400 s,y,florescent,cat,noisy,
+APC_0893,APC_0893.dng,APC_0893.jpg,500,0.002,1/500 s,n,florescent,truck,,fish rings and rainbows aren't common objects and there might have been a zebra in the corner but I didn't really capture it; lost opportunity
+APC_0894,APC_0894.dng,APC_0894.jpg,500,0.002,1/500 s,y,florescent,bird;banana;cup;,,
+APC_0895,APC_0895.dng,APC_0895.jpg,500,0.002,1/500 s,y,florescent,bird,,
+APC_0896,APC_0896.dng,APC_0896.jpg,500,0.002,1/500 s,n,florescent,,,
+APC_0897,APC_0897.dng,APC_0897.jpg,500,0.002,1/500 s,y,florescent,teddy bear,tilted;odd angle,
+APC_0898,APC_0898.dng,APC_0898.jpg,500,0.002,1/500 s,y,florescent,cat,,
+APC_0901,APC_0901.dng,APC_0901.jpg,2500,0.00025,1/4000 s,y,florescent,spoon;person,,
+APC_0903,APC_0903.dng,APC_0903.jpg,10000,0.00025,1/4000 s,n,florescent,,noisy,hats aren't common objects

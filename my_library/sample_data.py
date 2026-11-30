@@ -27,6 +27,19 @@ import my_library.image_metadata as meta
 JPEG_SUFFIXES = {".jpg", ".jpeg"}
 
 
+def find_jpeg(raw_path):
+    """The JPEG written with a raw file (same stem), by its real name on disk, or None.
+
+    Matches against the directory listing instead of probing raw_path.with_suffix(".JPG"),
+    ".jpg", ...: on a case-insensitive file system (macOS, Windows) the first probe succeeds
+    for any capitalization and would report a name that is not the file's own.
+    """
+    raw_path = Path(raw_path)
+    hits = sorted(p for p in raw_path.parent.iterdir()
+                  if p.stem == raw_path.stem and p.suffix.lower() in JPEG_SUFFIXES)
+    return hits[0] if hits else None
+
+
 def crop_mosaic_rggb(mosaic_dn, pattern, plane_row, plane_col, size):
     """Cut a size x size RGGB crop out of a raw mosaic, at a position given in plane pixels.
 
@@ -176,9 +189,12 @@ def make_scene_table(folder, existing=None):
     stem APC_0689, which is how a raw file is paired with the JPEG from the same shutter press.
 
     Filled from the files: stem, raw_file, jpeg_file (empty if missing), iso, exposure_s,
-    shutter. Left for a person (SCENE_HAND_COLUMNS): use (y/n), lighting (one of
-    LIGHTING_CHOICES), objects (COCO class names, ';'-separated), hard (dim / backlit / high ISO
-    / none), notes. If `existing` (a DataFrame read from the CSV) is given, its hand-filled
+    shutter. Left for a person (SCENE_HAND_COLUMNS):
+        use       y = one of the 10-20 scenes in the detector comparison, n = left out
+        lighting  one of LIGHTING_CHOICES (picks the P1 white balance gains and CCM)
+        objects   COCO classes in the scene, ';'-separated names or 1-90 numbers (coco.parse_objects)
+        hard      dim / backlit / high ISO / none
+        notes     anything else If `existing` (a DataFrame read from the CSV) is given, its hand-filled
     columns are kept for every stem it already has, so re-running never loses edits.
 
     Parameters
@@ -193,7 +209,7 @@ def make_scene_table(folder, existing=None):
     folder = Path(folder)
     rows = []
     for raw in sorted(meta.get_image_paths(folder)):
-        jpg = next((raw.with_suffix(s) for s in (".JPG", ".jpg", ".jpeg", ".JPEG") if raw.with_suffix(s).exists()), None)
+        jpg = find_jpeg(raw)
         md = meta.raw_metadata(raw)
         rows.append({"stem": raw.stem, "raw_file": raw.name, "jpeg_file": jpg.name if jpg else "",
                      "iso": md.iso, "exposure_s": md.exposure_s,

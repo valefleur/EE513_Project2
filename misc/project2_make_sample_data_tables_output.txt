@@ -12,4 +12,5 @@
 | `Still-Life/unstable` | 30 | 0 | 200 | 1/125 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
 
 inventory: output/project2/capture_inventory.csv and .md (fill in the last column, then paste into the README)
-scene table: misc/detector_scenes.csv, 43 scenes, 0 without a JPEG, hand edits kept for 0. Fill in: use, lighting, objects, hard, notes (lighting: florescent, led, incandesent, cloudy, shade, other)
+scene table: misc/detector_scenes.csv, 43 scenes, 0 without a JPEG, hand edits kept for 43. Fill in: use, lighting, objects, hard, notes (lighting: florescent, led, incandesent, cloudy, shade, other)
+  labels: 0 problems; 21 scenes marked use = y (the assignment asks for 10-20)

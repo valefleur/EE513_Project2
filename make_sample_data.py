@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 import pandas as pd
 
+import my_library.coco as coco
 import my_library.image_metadata as meta
 import my_library.report as report
 import my_library.sample_data as sd
@@ -69,8 +70,9 @@ def write_sample(args):
         raise SystemExit(f"{report.rel(args.scenes)}: no raw file{' with stem ' + args.scene if args.scene else ''}")
     scene = raws[0]
     p2.check_lens([scene], p2.EXPECTED_LENS)
-    jpgs = [scene.with_suffix(s) for s in (".JPG", ".jpg", ".jpeg", ".JPEG") if scene.with_suffix(s).exists()]
-    for f in [scene] + jpgs[:1]:
+    jpg = sd.find_jpeg(scene)
+    jpgs = [jpg] if jpg else []
+    for f in [scene] + jpgs:
         shutil.copy2(f, args.out / f.name)
         print(f"copied {report.rel(f)} ({f.stat().st_size / 1e6:.1f} MB)")
     if not jpgs:
@@ -98,6 +100,18 @@ def write_tables(args):
     print(f"scene table: {report.rel(SCENE_TABLE)}, {len(scenes)} scenes, "
           f"{int((scenes['jpeg_file'] == '').sum())} without a JPEG, hand edits kept for {kept}. "
           f"Fill in: {', '.join(sd.SCENE_HAND_COLUMNS)} (lighting: {', '.join(sd.LIGHTING_CHOICES)})")
+    problems = coco.check_scene_objects(scenes)
+    bad_light = scenes.loc[~scenes["lighting"].isin(("",) + sd.LIGHTING_CHOICES), "stem"].tolist()
+    bad_use = scenes.loc[~scenes["use"].isin(("", "y", "n")), "stem"].tolist()
+    for stem, msg in problems:
+        print(f"  CHECK {stem}: objects: {msg}")
+    for stem in bad_light:
+        print(f"  CHECK {stem}: lighting must be one of {', '.join(sd.LIGHTING_CHOICES)}")
+    for stem in bad_use:
+        print(f"  CHECK {stem}: use must be y or n")
+    n_use = int((scenes["use"] == "y").sum())
+    print(f"  labels: {len(problems) + len(bad_light) + len(bad_use)} problems; {n_use} scenes marked use = y "
+          f"(the assignment asks for 10-20)")
 
 
 def main(argv=None):

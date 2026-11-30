@@ -1,24 +1,29 @@
-data: sample; output: output/project2/sample; results: output/project2/sample/results2.json
+data: COMMITTED SAMPLE (sample_data/: 512 x 512 x 16 burst crop, one raw/JPEG pair)
+output: output/project2/sample; results: output/project2/sample/results2.json
 
-=================== part0 ===================
+=================== part0 (sample data) ===================
+  [Part 0] data: COMMITTED SAMPLE (sample_data/: 512 x 512 x 16 burst crop, one raw/JPEG pair)
   aligning and averaging 16 frames (one pass, one frame in memory) ...
 
-  PART 0 -- demosaicing against the 2x2 reference from the averaged burst
-  =======================================================================
+  PART 0 -- demosaicing against the 2x2 reference from the averaged burst (committed 512 x 512 crop)
+  ==================================================================================================
     burst sample_data/still_life_set3_ISO2000_crop512_16frames.npy (crop of
         images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000)
     camera iPhone 16 Pro Max back camera 6.765mm f/1.78, ISO 2000
-    frames averaged                         16  half split 8 + 8
-    largest shift                         0.11  plane px (median 0.05)
-    weakest phase-correlation peak       0.986  median 0.996; far below it = suspect
-    alignment border cropped                 2  plane px per side
-    reference size                   252 x 252  px (W x H)
-    noise in averaged reference       1.59e-03  linear = 5.66 DN (MAD 1.25e-03)
-    noise in single-frame reference   7.71e-03  linear = 27.50 DN (MAD 5.62e-03)
-    single / averaged noise               4.85  expect sqrt(N) = 4.00
+    frames averaged                           16  half split 8 + 8
+    largest shift                           0.11  plane px (median 0.05)
+    weakest phase-correlation peak         0.986  median 0.996; far below it = suspect
+    alignment border cropped                   2  plane px per side
+    reference size                     252 x 252  px (W x H)
+    noise std, averaged reference       1.59e-03  of full scale = 5.66 DN (MAD 4.44 DN)
+    noise std, single-frame reference   7.71e-03  of full scale = 27.50 DN (MAD 20.06 DN)
+    single / averaged noise ratio           4.85  expect sqrt(N) = 4.00
+    Noise is a standard deviation per pixel value (R, G, B pooled), in linear light where 0 = black
+    and 1 = saturation, so 1 = full scale = 3567.55 DN (4095 - 527.45).
 
-  DELIVERABLE 0 -- PSNR and SSIM vs. each reference, 4-px margin, +/- scene-sampling sd over 6 x 8 tiles
-  ======================================================================================================
+  DELIVERABLE 0 -- PSNR and SSIM vs. each reference (committed 512 x 512 crop)
+  ============================================================================
+    4-px margin; +/- is the scene-sampling sd over 6 x 8 tiles (metrics.py).
     reference     method               PSNR [dB]             SSIM  noise share of MSE
     ------------  ----------------  ------------  ---------------  ------------------
     averaged      Bilinear          32.37 ± 0.30  0.8984 ± 0.0034                  0%
@@ -32,19 +37,24 @@ data: sample; output: output/project2/sample; results: output/project2/sample/re
     noise (dm.expected_noise_mse) / measured MSE. Near 0%: the score measures interpolation error.
     Large: it measures noise.
     LaTeX for the report: output/project2/sample/part0/part0_demosaic_psnr_ssim.txt
+    scores (CSV): output/project2/sample/part0/part0_scores.csv
+    per-frame shifts (CSV): output/project2/sample/part0/part0_frame_shifts.csv
     crop figure: output/project2/sample/part0/part0_crop_busiest.png
 
-=================== part_a ===================
+=================== part_a (sample data) ===================
+  [Part A] data: COMMITTED SAMPLE (sample_data/: 512 x 512 x 16 burst crop, one raw/JPEG pair)
   Part A, classical pipeline and ablation: not implemented yet (see PROJECT2_TRACKER.md)
 
-=================== part_b ===================
+=================== part_b (sample data) ===================
+  [Part B] data: COMMITTED SAMPLE (sample_data/: 512 x 512 x 16 burst crop, one raw/JPEG pair)
   Part B, learned denoiser: not implemented yet (see PROJECT2_TRACKER.md)
 
-=================== part_c ===================
+=================== part_c (sample data) ===================
+  [Part C] data: COMMITTED SAMPLE (sample_data/: 512 x 512 x 16 burst crop, one raw/JPEG pair)
   Part C, deployment and detector: not implemented yet (see PROJECT2_TRACKER.md)
 
 Wrote 9 entries to output/project2/sample/results2.json
-results2.json: 9 of 60 entries complete (15%), 51 still open:
+output/project2/sample/results2.json: 9 of 60 entries complete (15%), 51 still open:
   ablation_stage_1_name: not measured yet
   ablation_stage_1_change: not measured yet
   ablation_stage_1_psnr_cost_db: not measured yet

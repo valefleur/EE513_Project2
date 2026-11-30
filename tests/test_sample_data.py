@@ -7,6 +7,7 @@ import types
 import pandas as pd
 import pytest
 
+import my_library.coco as coco
 import my_library.report as report
 import my_library.sample_data as sd
 
@@ -94,3 +95,43 @@ def test_capture_inventory_counts_and_markdown(scene_folder):
     assert r["shutter_min_s"] == 0.002 and r["shutter_max_s"] == pytest.approx(1 / 15)
     md = sd.inventory_markdown(inv)
     assert md.count("\n") == 2 and f"`{scene_folder.name}` | 3 | 2 | 64, 400, 2000 |" in md
+
+
+def test_find_jpeg_reports_the_real_name_on_a_case_insensitive_disk(scene_folder, monkeypatch):
+    """Regression (found on macOS): probing with_suffix(".JPG").exists() is true for A_2.jpg on a
+    case-insensitive file system. Simulate that file system and check the real name comes back."""
+    real_exists = sd.Path.exists
+    monkeypatch.setattr(sd.Path, "exists", lambda self: real_exists(self) or any(
+        p.name.lower() == self.name.lower() for p in self.parent.iterdir()))
+    assert (scene_folder / "A_2.JPG").exists()                      # the trap is set
+    assert sd.find_jpeg(scene_folder / "A_2.dng").name == "A_2.jpg"
+    assert sd.find_jpeg(scene_folder / "A_3.dng") is None
+
+
+# ---------------------------------------------------------------------------
+# COCO class list and hand labels
+# ---------------------------------------------------------------------------
+
+def test_coco_list_has_80_classes_on_a_1_to_90_scale():
+    """Analytic: 91 slots (0 = background), 10 gaps marked N/A, 80 real classes."""
+    assert len(coco.CATEGORIES) == 91 and coco.CATEGORIES.count("N/A") == 10
+    assert len(coco.NAME_TO_ID) == 80
+    assert coco.NAME_TO_ID["person"] == 1 and coco.NAME_TO_ID["cup"] == 47 and coco.NAME_TO_ID["toothbrush"] == 90
+
+
+def test_coco_list_matches_torchvision():
+    """Known-good: the category list shipped with torchvision's detector weights (no download)."""
+    detection = pytest.importorskip("torchvision.models.detection")
+    assert coco.CATEGORIES == detection.FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT.meta["categories"]
+
+
+def test_parse_objects_accepts_names_and_numbers_and_rejects_typos_and_gaps():
+    assert coco.parse_objects(" Cup ; laptop;47;1 ") == ["cup", "laptop", "person"]
+    assert coco.parse_objects("") == [] and coco.parse_objects("none") == []
+    with pytest.raises(ValueError, match="lap top, 12, 91"):
+        coco.parse_objects("lap top; 12; 91; dog")              # typo, a gap, out of range
+
+
+def test_check_scene_objects_lists_only_bad_rows():
+    df = pd.DataFrame({"stem": ["a", "b", "c"], "objects": ["cup;dog", "dgo", ""]})
+    assert coco.check_scene_objects(df) == [("b", "not COCO classes: dgo")]
