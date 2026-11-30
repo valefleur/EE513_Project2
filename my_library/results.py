@@ -96,11 +96,11 @@ def progress(results):
     return done, total, 100.0 * done / total if total else 0.0
 
 
-def print_todo(results):
+def print_todo(results, label=None):
     """Print the open entries with an overall percent-complete line."""
     remaining = todo(results)
     done, total, pct = progress(results)
-    print(f"{RESULTS.name}: {done} of {total} entries complete ({pct:.0f}%), "
+    print(f"{label or RESULTS.name}: {done} of {total} entries complete ({pct:.0f}%), "
           f"{len(remaining)} still open:")
     for line in remaining:
         print(f"  {line}")

@@ -4,9 +4,12 @@ Everything wraps at WIDTH (100) characters, aligns numbers in columns, and keeps
 units and uncertainties next to the values they describe. Pure formatting: no measurement
 happens here.
 """
+import os
 import textwrap
+from pathlib import Path
 
 WIDTH = 100
+REPO_ROOT = Path(__file__).resolve().parents[1]
 PM = "\u00b1"
 
 
@@ -14,6 +17,29 @@ def say(text, indent=0, hang=0):
     """Print `text` wrapped at WIDTH. `indent` indents every line; `hang` indents continuation lines more."""
     print(textwrap.fill(text, width=WIDTH, initial_indent=" " * indent,
                         subsequent_indent=" " * (indent + hang)))
+
+
+def rel(path):
+    """A path as it should appear in printed output: never with the user's home directory in it.
+
+    Returned relative to the working directory, or failing that to the repository root, or
+    failing both as the bare file name. Symlinks are NOT resolved (output/ may be a link to a
+    cloud drive, and resolving it would bring the drive's absolute path back in).
+
+    Parameters
+    ----------
+    path : str or Path, absolute or relative.
+
+    Returns
+    -------
+    str
+    """
+    p = os.path.abspath(path)
+    for base in (os.getcwd(), str(REPO_ROOT)):
+        r = os.path.relpath(p, base)
+        if r != ".." and not r.startswith(".." + os.sep):
+            return r
+    return Path(p).name
 
 
 def pm(value, unc, digits=3, signed=False):

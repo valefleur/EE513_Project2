@@ -39,6 +39,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 import my_library.burst as bu
 import my_library.crop_figures as cf
@@ -77,6 +78,19 @@ DEMOSAIC_MARGIN = 4      # px excluded on every side: twice the 2-px reach of th
 CROP_SIZE = 96           # px, the magnified crop figure
 
 
+def data_label(args):
+    """One line saying which data a part ran on, printed by every part (and in figure titles)."""
+    if args.data == "sample":
+        return f"COMMITTED SAMPLE ({report.rel(SAMPLE_DIR)}/: 512 x 512 x 16 burst crop, one raw/JPEG pair)"
+    return f"FULL CAPTURE SET ({report.rel(PROJECT2_IMAGES)}/, not in the repository)"
+
+
+def announce(args, part):
+    """Print the part's data line; returns the short form for titles and captions."""
+    report.say(f"[{part}] data: {data_label(args)}", indent=2, hang=4)
+    return "committed 512 x 512 crop" if args.data == "sample" else "full frames"
+
+
 # =============================================================================
 # Part 0: demosaicing rescored against the averaged burst
 # =============================================================================
@@ -91,7 +105,7 @@ def check_lens(paths, expected_lens):
     meta.assert_one_camera(paths)
     lens = meta.camera_identity(paths[0])["lens_model"]
     if expected_lens.lower() != "any" and lens != expected_lens:
-        raise SystemExit(f"{paths[0]} is {lens!r}, not the Project 1 camera {expected_lens!r}. "
+        raise SystemExit(f"{report.rel(paths[0])} is {lens!r}, not the Project 1 camera {expected_lens!r}. "
                          "Nothing was written. Use --expected-lens to override on purpose.")
     return lens
 
@@ -110,13 +124,13 @@ def part0_source(args):
     """
     if args.data == "sample":
         if not Path(args.sample_burst).exists():
-            raise SystemExit(f"{args.sample_burst} not found. Run `uv run python make_sample_data.py` once on the "
+            raise SystemExit(f"{report.rel(args.sample_burst)} not found. Run `uv run python make_sample_data.py` once on the "
                              "machine with images/ (or use --data full).")
         stack, info = sd.load_burst_sample(args.sample_burst)
         stack = stack[:args.max_frames]
         if args.expected_lens.lower() != "any" and info["lens_model"] != args.expected_lens:
-            raise SystemExit(f"{args.sample_burst} is from {info['lens_model']!r}, not {args.expected_lens!r}")
-        return {"name": Path(args.sample_burst).stem, "where": f"{args.sample_burst} (crop of {info['source_dir']})",
+            raise SystemExit(f"{report.rel(args.sample_burst)} is from {info['lens_model']!r}, not {args.expected_lens!r}")
+        return {"name": Path(args.sample_burst).stem, "where": f"{report.rel(args.sample_burst)} (crop of {info['source_dir']})",
                 "lens": info["lens_model"], "isos": [info["iso"]], "files": info["files"][:len(stack)],
                 "frames": lambda: (bu.mosaic_to_rggb_planes(m, info["cfa_pattern"], args.black_level, args.saturation)
                                    for m in stack),
@@ -124,8 +138,8 @@ def part0_source(args):
     burst_dir = Path(args.demosaic_burst)
     paths = sorted(meta.get_image_paths(burst_dir))[:args.max_frames]
     if len(paths) < 2:
-        raise SystemExit(f"{burst_dir}: need at least two raw frames, found {len(paths)}")
-    return {"name": burst_dir.name, "where": str(burst_dir), "lens": check_lens(paths, args.expected_lens),
+        raise SystemExit(f"{report.rel(burst_dir)}: need at least two raw frames, found {len(paths)}")
+    return {"name": burst_dir.name, "where": report.rel(burst_dir), "lens": check_lens(paths, args.expected_lens),
             "isos": sorted({int(meta.raw_metadata(p).iso) for p in paths}),
             "files": [Path(p).name for p in paths],
             "frames": lambda: (bu.load_rggb_planes(p, args.black_level, args.saturation)[0] for p in paths),
@@ -149,7 +163,7 @@ def burst_average(source, black_level, saturation, recompute=False):
     if cache is not None and cache.exists() and not recompute:
         z = np.load(cache, allow_pickle=False)
         if list(z["files"]) == files and float(z["black"]) == black_level and float(z["sat"]) == saturation:
-            print(f"  burst average loaded from cache {cache} (--recompute to rebuild)")
+            print(f"  burst average loaded from cache {report.rel(cache)} (--recompute to rebuild)")
             out = {k: z[k] for k in ("mean", "mean_even", "mean_odd", "first", "shifts", "responses")}
             out.update(n=int(z["n"]), n_even=int(z["n_even"]), n_odd=int(z["n_odd"]), files=files)
             return out
@@ -200,6 +214,7 @@ def run_part0(args):
     is measured, and the noise-only MSE each method would show is predicted from its kernels
     (dm.expected_noise_mse), so the report can say how much of each MSE is reference noise.
     """
+    data = announce(args, "Part 0")
     out_dir = args.output / "part0"
     out_dir.mkdir(parents=True, exist_ok=True)
     source = part0_source(args)
@@ -220,7 +235,7 @@ def run_part0(args):
     sigma_single, sigma_single_mad = (s * np.sqrt(n / (n - 1)) for s in (s_std, s_mad))
     span = args.saturation - args.black_level
 
-    report.banner("PART", "0", "demosaicing against the 2x2 reference from the averaged burst")
+    report.banner("PART", "0", f"demosaicing against the 2x2 reference from the averaged burst ({data})")
     shifts = np.hypot(*avg["shifts"].T)
     report.say(f"burst {source['where']}", indent=4, hang=4)
     report.say(f"camera {lens}, ISO {', '.join(map(str, isos))}", indent=4)
@@ -231,11 +246,18 @@ def run_part0(args):
          f"median {np.nanmedian(avg['responses']):.3f}; far below it = suspect"),
         ("alignment border cropped", f"{edge}", "plane px per side"),
         ("reference size", f"{reference.shape[1]} x {reference.shape[0]}", "px (W x H)"),
-        ("noise in averaged reference", f"{sigma_avg:.2e}",
-         f"linear = {sigma_avg * span:.2f} DN (MAD {sigma_avg_mad:.2e})"),
-        ("noise in single-frame reference", f"{sigma_single:.2e}",
-         f"linear = {sigma_single * span:.2f} DN (MAD {sigma_single_mad:.2e})"),
+        ("noise std, averaged reference", f"{sigma_avg:.2e}",
+         f"of full scale = {sigma_avg * span:.2f} DN (MAD {sigma_avg_mad * span:.2f} DN)"),
+        ("noise std, single-frame reference", f"{sigma_single:.2e}",
+         f"of full scale = {sigma_single * span:.2f} DN (MAD {sigma_single_mad * span:.2f} DN)"),
         ("single / averaged noise ratio", f"{sigma_single / sigma_avg:.2f}", f"expect sqrt(N) = {np.sqrt(n):.2f}")])
+    report.say(f"Noise is a standard deviation per pixel value (R, G, B pooled), in linear light where "
+               f"0 = black and 1 = saturation, so 1 = full scale = {span:.2f} DN "
+               f"({args.saturation:g} - {args.black_level:g}).", indent=4)
+    frame_table = pd.DataFrame({"file": avg["files"], "dx_plane_px": avg["shifts"][:, 0],
+                                "dy_plane_px": avg["shifts"][:, 1], "phase_corr_peak": avg["responses"]})
+    frame_csv = out_dir / "part0_frame_shifts.csv"
+    frame_table.to_csv(frame_csv, index=False)
 
     tiles = tuple(args.tiles)
     scores = {"averaged": score_demosaicers(reference, DEMOSAIC_MARGIN, tiles),
@@ -243,23 +265,41 @@ def run_part0(args):
     kernels = {"Bilinear": dm.bilinear_full_kernels(), "Malvar-He-Cutler": dm.mhc_full_kernels()}
     sigmas = {"averaged": sigma_avg, "single frame": sigma_single}
 
-    report.banner("DELIVERABLE", "0", f"PSNR and SSIM vs. each reference, {DEMOSAIC_MARGIN}-px margin, "
-                                      f"+/- scene-sampling sd over {tiles[0]} x {tiles[1]} tiles")
-    rows, tex = [], [[] for _ in range(5)]
+    # One DataFrame holds every number of the deliverable; the console table, the LaTeX table and
+    # the CSV are all views of it.
+    records = []
     for ref_name, sc in scores.items():
         for method in ("Bilinear", "Malvar-He-Cutler"):
             p, s = sc[method]["psnr"], sc[method]["ssim"]
-            noise_share = dm.expected_noise_mse(kernels[method], sigmas[ref_name]) / p["mse"]
-            rows.append([ref_name, method, report.pm(p["psnr"], p["sd"], 2), report.pm(s["ssim"], s["sd"], 4),
-                         f"{100 * noise_share:.0f}%"])
-            for col, val in zip(tex, [ref_name, method, lf.latex_pm(p["psnr"], p["sd"], 2),
-                                      lf.latex_pm(s["ssim"], s["sd"], 4), f"{100 * noise_share:.0f}\\%"]):
-                col.append(val)
+            records.append({"reference": ref_name, "method": method, "psnr_db": p["psnr"], "psnr_sd_db": p["sd"],
+                            "ssim": s["ssim"], "ssim_sd": s["sd"], "mse": p["mse"],
+                            "noise_share": dm.expected_noise_mse(kernels[method], sigmas[ref_name]) / p["mse"]})
         d, d_sd = sc["difference"]
-        rows.append([ref_name, "MHC - bilinear", report.pm(d, d_sd, 2, signed=True), "", ""])
-        rows.append(None)
-        for col, val in zip(tex, [ref_name, "MHC $-$ bilinear", lf.latex_pm(d, d_sd, 2, signed=True), "", ""]):
+        records.append({"reference": ref_name, "method": "MHC - bilinear", "psnr_db": d, "psnr_sd_db": d_sd})
+    table = pd.DataFrame(records).assign(data=args.data, frames=n, iso=", ".join(map(str, isos)),
+                                         reference_w=reference.shape[1], reference_h=reference.shape[0])
+    scores_csv = out_dir / "part0_scores.csv"
+    table.to_csv(scores_csv, index=False)
+
+    report.banner("DELIVERABLE", "0", f"PSNR and SSIM vs. each reference ({data})")
+    report.say(f"{DEMOSAIC_MARGIN}-px margin; +/- is the scene-sampling sd over {tiles[0]} x {tiles[1]} tiles "
+               "(metrics.py).", indent=4)
+    is_diff = table["method"] == "MHC - bilinear"
+    rows, tex = [], [[] for _ in range(5)]
+    for r, diff in zip(table.itertuples(index=False), is_diff):
+        if diff:
+            cells = [r.reference, r.method, report.pm(r.psnr_db, r.psnr_sd_db, 2, signed=True), "", ""]
+            tcells = [r.reference, "MHC $-$ bilinear", lf.latex_pm(r.psnr_db, r.psnr_sd_db, 2, signed=True), "", ""]
+        else:
+            cells = [r.reference, r.method, report.pm(r.psnr_db, r.psnr_sd_db, 2), report.pm(r.ssim, r.ssim_sd, 4),
+                     f"{100 * r.noise_share:.0f}%"]
+            tcells = [r.reference, r.method, lf.latex_pm(r.psnr_db, r.psnr_sd_db, 2), lf.latex_pm(r.ssim, r.ssim_sd, 4),
+                      f"{100 * r.noise_share:.0f}\\%"]
+        rows.append(cells)
+        for col, val in zip(tex, tcells):
             col.append(val)
+        if diff:
+            rows.append(None)
     report.table(["reference", "method", "PSNR [dB]", "SSIM", "noise share of MSE"], rows[:-1], left=(0, 1))
     report.say("noise share = noise-only MSE predicted from the method's kernels and the reference's "
                "measured noise (dm.expected_noise_mse) / measured MSE. Near 0%: the score measures "
@@ -268,7 +308,7 @@ def run_part0(args):
     latex_file = out_dir / "part0_demosaic_psnr_ssim.txt"
     lf.generate_table(tex, ["Reference", "Method", "PSNR (dB)", "SSIM", "Noise share of MSE"],
                       caption=f"Demosaicing scored against the 2 $\\times$ 2 quarter-resolution reference "
-                              f"({reference.shape[1]} $\\times$ {reference.shape[0]}), re-mosaicked, built "
+                              f"({reference.shape[1]} $\\times$ {reference.shape[0]}, {data}), re-mosaicked, built "
                               f"either from the mean of {n} aligned frames (ISO {', '.join(map(str, isos))}) "
                               f"or from frame 0 alone. Linear light, peak 1, all three channels, "
                               f"{DEMOSAIC_MARGIN}-px margin; MHC output not clipped. Uncertainties are "
@@ -277,14 +317,16 @@ def run_part0(args):
                               f"by tile. Noise share: noise-only MSE predicted from each method's kernels and "
                               f"the reference's measured noise, as a fraction of the measured MSE.",
                       output_path=str(latex_file), VERBOSE=False, align="llrrr", label="tab:part0_demosaic")
-    print(f"    LaTeX for the report: {latex_file}")
+    print(f"    LaTeX for the report: {report.rel(latex_file)}")
+    print(f"    scores (CSV): {report.rel(scores_csv)}")
+    print(f"    per-frame shifts (CSV): {report.rel(frame_csv)}")
 
     row, col = dm.busiest_crop(reference, CROP_SIZE)
     fig = out_dir / "part0_crop_busiest.png"
     av = scores["averaged"]
     cf.plot_crop_comparison(reference, av["Bilinear"]["image"], av["Malvar-He-Cutler"]["image"], row, col,
-                            CROP_SIZE, str(fig), f"Part 0: averaged-burst reference ({n} frames)")
-    print(f"    crop figure: {fig}")
+                            CROP_SIZE, str(fig), f"Part 0: averaged-burst reference ({n} frames, {data})")
+    print(f"    crop figure: {report.rel(fig)}")
 
     a_bil, a_mhc = av["Bilinear"], av["Malvar-He-Cutler"]
     # The demosaic_reference wording starts with the template's own example string
@@ -309,6 +351,7 @@ def run_part0(args):
 
 def _not_yet(name):
     def run(args):
+        announce(args, name.split(",")[0])
         print(f"  {name}: not implemented yet (see PROJECT2_TRACKER.md)")
         return {}
     return run
@@ -359,7 +402,7 @@ def resolve_paths(args):
     if args.results is None:
         args.results = res.RESULTS if args.data == "full" else args.output / "results2.json"
     args.output.mkdir(parents=True, exist_ok=True)
-    print(f"data: {args.data}; output: {args.output}; results: {args.results}")
+    print(f"data: {data_label(args)}\noutput: {report.rel(args.output)}; results: {report.rel(args.results)}")
 
 
 def main(argv=None):
@@ -368,17 +411,17 @@ def main(argv=None):
     chosen = [name for name in PARTS if getattr(args, name)] or list(PARTS)
     entries = {}
     for name in chosen:
-        print(f"\n=================== {name} ===================")
+        print(f"\n=================== {name} ({args.data} data) ===================")
         entries.update(PARTS[name](args))
 
     if args.no_results:
-        print(f"\n--no-results: {args.results} not written")
+        print(f"\n--no-results: {report.rel(args.results)} not written")
         results, _ = res.load(args.results)
         results.update(entries)
     else:
         results = res.update(entries, path=args.results)
-        print(f"\nWrote {len(entries)} entries to {args.results}")
-    res.print_todo(results)
+        print(f"\nWrote {len(entries)} entries to {report.rel(args.results)}")
+    res.print_todo(results, label=report.rel(args.results))
     return 0
 
 

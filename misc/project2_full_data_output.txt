@@ -1,24 +1,29 @@
-data: full; output: output/project2; results: /Users/adina/src/Public/EE513_Project2/results2.json
+data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+output: output/project2; results: results2.json
 
-=================== part0 ===================
+=================== part0 (full data) ===================
+  [Part 0] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
   burst average loaded from cache output/project2/part0/burst_average_set3_ISO2000.npz (--recompute to rebuild)
 
-  PART 0 -- demosaicing against the 2x2 reference from the averaged burst
-  =======================================================================
+  PART 0 -- demosaicing against the 2x2 reference from the averaged burst (full frames)
+  =====================================================================================
     burst images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000
     camera iPhone 16 Pro Max back camera 6.765mm f/1.78, ISO 2000
-    frames averaged                           20  half split 10 + 10
-    largest shift                           0.14  plane px (median 0.06)
-    weakest phase-correlation peak         0.979  median 0.984; far below it = suspect
-    alignment border cropped                   2  plane px per side
-    reference size                   2011 x 1507  px (W x H)
-    noise in averaged reference         9.80e-04  linear = 3.50 DN (MAD 7.78e-04)
-    noise in single-frame reference     5.18e-03  linear = 18.48 DN (MAD 3.94e-03)
-    single / averaged noise                 5.29  expect sqrt(N) = 4.47
+    frames averaged                             20  half split 10 + 10
+    largest shift                             0.14  plane px (median 0.06)
+    weakest phase-correlation peak           0.979  median 0.984; far below it = suspect
+    alignment border cropped                     2  plane px per side
+    reference size                     2011 x 1507  px (W x H)
+    noise std, averaged reference         9.80e-04  of full scale = 3.50 DN (MAD 2.77 DN)
+    noise std, single-frame reference     5.18e-03  of full scale = 18.48 DN (MAD 14.04 DN)
+    single / averaged noise ratio             5.29  expect sqrt(N) = 4.47
+    Noise is a standard deviation per pixel value (R, G, B pooled), in linear light where 0 = black
+    and 1 = saturation, so 1 = full scale = 3567.55 DN (4095 - 527.45).
 
-  DELIVERABLE 0 -- PSNR and SSIM vs. each reference, 4-px margin, +/- scene-sampling sd over 6 x 8 tiles
-  ======================================================================================================
+  DELIVERABLE 0 -- PSNR and SSIM vs. each reference (full frames)
+  ===============================================================
+    4-px margin; +/- is the scene-sampling sd over 6 x 8 tiles (metrics.py).
     reference     method               PSNR [dB]             SSIM  noise share of MSE
     ------------  ----------------  ------------  ---------------  ------------------
     averaged      Bilinear          40.46 ± 0.71  0.9712 ± 0.0027                  1%
@@ -32,18 +37,23 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     noise (dm.expected_noise_mse) / measured MSE. Near 0%: the score measures interpolation error.
     Large: it measures noise.
     LaTeX for the report: output/project2/part0/part0_demosaic_psnr_ssim.txt
+    scores (CSV): output/project2/part0/part0_scores.csv
+    per-frame shifts (CSV): output/project2/part0/part0_frame_shifts.csv
     crop figure: output/project2/part0/part0_crop_busiest.png
 
-=================== part_a ===================
+=================== part_a (full data) ===================
+  [Part A] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
   Part A, classical pipeline and ablation: not implemented yet (see PROJECT2_TRACKER.md)
 
-=================== part_b ===================
+=================== part_b (full data) ===================
+  [Part B] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
   Part B, learned denoiser: not implemented yet (see PROJECT2_TRACKER.md)
 
-=================== part_c ===================
+=================== part_c (full data) ===================
+  [Part C] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
   Part C, deployment and detector: not implemented yet (see PROJECT2_TRACKER.md)
 
-Wrote 9 entries to /Users/adina/src/Public/EE513_Project2/results2.json
+Wrote 9 entries to results2.json
 results2.json: 9 of 60 entries complete (15%), 51 still open:
   ablation_stage_1_name: not measured yet
   ablation_stage_1_change: not measured yet

@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import rawpy
 
 import my_library.burst as bu
@@ -127,8 +128,9 @@ def capture_inventory(root):
 
     Returns
     -------
-    list of dicts: folder (relative to root), raw, jpeg (counts), iso (sorted list),
-    shutter (shortest and longest, formatted), lens (set of LensModel strings).
+    pandas.DataFrame with columns folder (relative to root), raw, jpeg (counts), iso (sorted
+    list), shutter_min_s, shutter_max_s (floats, seconds), shutter (formatted range), lens,
+    and an empty "what it shows" column to fill in by hand.
     """
     root = Path(root)
     folders = sorted({p.parent for p in root.rglob("*")
@@ -137,22 +139,68 @@ def capture_inventory(root):
     for d in folders:
         raws = sorted(p for p in d.iterdir() if p.suffix.lower() in meta.RAW_SUFFIXES)
         jpgs = [p for p in d.iterdir() if p.suffix.lower() in JPEG_SUFFIXES]
-        mds = [meta.raw_metadata(p) for p in raws]
-        times = sorted(m.exposure_s for m in mds if m.exposure_s)
+        mds = pd.DataFrame([meta.raw_metadata(p) for p in raws]) if raws else pd.DataFrame(
+            columns=["iso", "exposure_s", "camera"])
+        times = mds["exposure_s"].dropna()
+        lo, hi = (times.min(), times.max()) if len(times) else (None, None)
+        shutter = ("—" if lo is None else meta._format_exposure(lo) if lo == hi
+                   else f"{meta._format_exposure(lo)} to {meta._format_exposure(hi)}")
         rows.append({"folder": str(d.relative_to(root)), "raw": len(raws), "jpeg": len(jpgs),
-                     "iso": sorted({m.iso for m in mds if m.iso}),
-                     "shutter": (meta._format_exposure(times[0]), meta._format_exposure(times[-1])) if times else None,
-                     "lens": sorted({str(m.camera).split(" | ")[-1] for m in mds})})
-    return rows
+                     "iso": sorted(int(v) for v in mds["iso"].dropna().unique()),
+                     "shutter_min_s": lo, "shutter_max_s": hi, "shutter": shutter,
+                     "lens": "; ".join(sorted({str(c).split(" | ")[-1] for c in mds["camera"]})),
+                     "what it shows": ""})
+    return pd.DataFrame(rows)
 
 
-def inventory_markdown(rows):
-    """The capture_inventory rows as a Markdown table for the README (description column left blank)."""
+def inventory_markdown(df):
+    """capture_inventory's table as Markdown for the README (no tabulate dependency)."""
     out = ["| Folder | Raw | JPEG | ISO | Shutter | Lens | What it shows |",
            "| :--- | ---: | ---: | :--- | :--- | :--- | :--- |"]
-    for r in rows:
+    for _, r in df.iterrows():
         iso = ", ".join(map(str, r["iso"])) or "—"
-        sh = "—" if r["shutter"] is None else (r["shutter"][0] if r["shutter"][0] == r["shutter"][1]
-                                              else f"{r['shutter'][0]} to {r['shutter'][1]}")
-        out.append(f"| `{r['folder']}` | {r['raw']} | {r['jpeg']} | {iso} | {sh} | {'; '.join(r['lens'])} | |")
+        out.append(f"| `{r['folder']}` | {r['raw']} | {r['jpeg']} | {iso} | {r['shutter']} | {r['lens']} | "
+                   f"{r.get('what it shows', '') or ''} |")
     return "\n".join(out)
+
+
+# Columns of the detector-scene table that a person fills in; make_scene_table never overwrites them.
+SCENE_HAND_COLUMNS = ["use", "lighting", "objects", "hard", "notes"]
+LIGHTING_CHOICES = ("florescent", "led", "incandesent", "cloudy", "shade", "other")
+
+
+def make_scene_table(folder, existing=None):
+    """Pre-filled table of detector scenes, one row per file stem, merged with earlier hand edits.
+
+    A file stem is the file name without its extension: APC_0689.dng and APC_0689.JPG share the
+    stem APC_0689, which is how a raw file is paired with the JPEG from the same shutter press.
+
+    Filled from the files: stem, raw_file, jpeg_file (empty if missing), iso, exposure_s,
+    shutter. Left for a person (SCENE_HAND_COLUMNS): use (y/n), lighting (one of
+    LIGHTING_CHOICES), objects (COCO class names, ';'-separated), hard (dim / backlit / high ISO
+    / none), notes. If `existing` (a DataFrame read from the CSV) is given, its hand-filled
+    columns are kept for every stem it already has, so re-running never loses edits.
+
+    Parameters
+    ----------
+    folder : path-like, the detector scene folder.
+    existing : pandas.DataFrame or None.
+
+    Returns
+    -------
+    pandas.DataFrame sorted by stem.
+    """
+    folder = Path(folder)
+    rows = []
+    for raw in sorted(meta.get_image_paths(folder)):
+        jpg = next((raw.with_suffix(s) for s in (".JPG", ".jpg", ".jpeg", ".JPEG") if raw.with_suffix(s).exists()), None)
+        md = meta.raw_metadata(raw)
+        rows.append({"stem": raw.stem, "raw_file": raw.name, "jpeg_file": jpg.name if jpg else "",
+                     "iso": md.iso, "exposure_s": md.exposure_s,
+                     "shutter": meta._format_exposure(md.exposure_s) if md.exposure_s else ""})
+    df = pd.DataFrame(rows, columns=["stem", "raw_file", "jpeg_file", "iso", "exposure_s", "shutter"])
+    hand = (existing[["stem"] + SCENE_HAND_COLUMNS] if existing is not None and len(existing)
+            else pd.DataFrame(columns=["stem"] + SCENE_HAND_COLUMNS))
+    df = df.merge(hand.astype({"stem": str}), on="stem", how="left")
+    df[SCENE_HAND_COLUMNS] = df[SCENE_HAND_COLUMNS].fillna("")
+    return df.sort_values("stem").reset_index(drop=True)
