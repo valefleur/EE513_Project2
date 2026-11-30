@@ -1,0 +1,212 @@
+uv run project1.py
+
+=================== geometry ===================
+lens_id assertion (Prof. McNames, Project 1 page) over 32 calibration files:
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+Camera identity (32 files agree)
+  file                 APC_0330.dng
+  lens_model           iPhone 16 Pro Max back camera 6.765mm f/1.78
+  focal_length_mm      6.765
+  focal_length_35mm    24
+  make                 Apple
+  model                iPhone 16 Pro Max
+  software             Adobe Lightroom 11.6.21 (iOS)
+  cfa_pattern          BGGR
+  raw_ifd_where        IFD0>SubIFD
+  size_rawpy_visible   (4032, 3024)
+  size_raw_ifd         (4032, 3024)
+  size_default_crop    (4032, 3024)
+  active_area          (0, 0, 3024, 4032)
+  no full (9, 6) grid in APC_0372.dng; not used
+  no full (9, 6) grid in APC_0373.dng; not used
+30 of 32 captures gave a full (9, 6) grid; raw frame size 4032 x 3024
+
+RMS reprojection error  2.2682 px over 30 views
+  fx    2952.37271 +/- 4.43010
+  fy    2940.06249 +/- 4.31492
+  cx    2019.80386 +/- 1.81265
+  cy    1512.72882 +/- 2.06032
+  k1       0.11738 +/- 0.00196
+  k2      -0.31338 +/- 0.00483
+  p1      -0.00085 +/- 0.00019
+  p2      -0.00015 +/- 0.00019
+  k3       0.00000 +/- 0.00000
+  principal point vs frame center (2015.5, 1511.5): (+4.3, +1.2) px
+  f_y - f_x = -12.31 px (f_y/f_x = 0.99583; square pixels give 0); its sd lies between 0.12 (f_x, f_y fully correlated) and 6.18 px (independent)
+  view 1 APC_0330.dng: RMS 1.890 px > 1.5; edge transition 12.02 px > 3.0 (soft)
+  view 2 APC_0336.dng: RMS 2.522 px > 1.5; edge transition 13.93 px > 3.0 (soft)
+  view 3 APC_0339.dng: RMS 2.322 px > 1.5; edge transition 11.57 px > 3.0 (soft)
+  view 4 APC_0340.dng: RMS 2.501 px > 1.5; edge transition 15.51 px > 3.0 (soft)
+  view 5 APC_0341.dng: RMS 2.160 px > 1.5; edge transition 17.44 px > 3.0 (soft)
+  view 6 APC_0347.dng: RMS 2.116 px > 1.5; edge transition 11.13 px > 3.0 (soft)
+  view 7 APC_0348.dng: RMS 2.115 px > 1.5; edge transition 11.02 px > 3.0 (soft)
+  view 8 APC_0349.dng: RMS 2.090 px > 1.5; edge transition 11.95 px > 3.0 (soft)
+  view 9 APC_0354.dng: RMS 2.281 px > 1.5; edge transition 10.54 px > 3.0 (soft)
+  view 10 APC_0355.dng: RMS 2.290 px > 1.5; edge transition 9.78 px > 3.0 (soft)
+  view 11 APC_0357.dng: RMS 2.272 px > 1.5; edge transition 16.16 px > 3.0 (soft)
+  view 12 APC_0358.dng: RMS 1.918 px > 1.5; edge transition 11.65 px > 3.0 (soft)
+  view 13 APC_0366.dng: RMS 2.059 px > 1.5; edge transition 10.46 px > 3.0 (soft)
+  view 14 APC_0367.dng: RMS 3.162 px > 1.5; edge transition 10.73 px > 3.0 (soft)
+  view 15 APC_0370.dng: RMS 1.880 px > 1.5; edge transition 13.25 px > 3.0 (soft)
+  view 16 APC_0371.dng: RMS 1.814 px > 1.5; edge transition 14.05 px > 3.0 (soft)
+  view 17 APC_0374.dng: RMS 2.229 px > 1.5; edge transition 16.00 px > 3.0 (soft)
+  view 18 APC_0375.dng: RMS 1.882 px > 1.5; edge transition 14.24 px > 3.0 (soft)
+  view 19 APC_0376.dng: RMS 1.984 px > 1.5; edge transition 13.52 px > 3.0 (soft)
+  view 20 APC_0385.dng: RMS 2.275 px > 1.5; edge transition 14.46 px > 3.0 (soft)
+  view 21 APC_0387.dng: RMS 2.974 px > 1.5; edge transition 18.87 px > 3.0 (soft)
+  view 22 APC_0389.dng: RMS 1.929 px > 1.5; edge transition 14.83 px > 3.0 (soft)
+  view 23 APC_0390.dng: RMS 1.857 px > 1.5; edge transition 15.12 px > 3.0 (soft)
+  view 24 APC_0391.dng: RMS 2.093 px > 1.5; edge transition 20.15 px > 3.0 (soft)
+  view 25 APC_0392.dng: RMS 2.194 px > 1.5; edge transition 17.26 px > 3.0 (soft)
+  view 26 APC_0393.dng: RMS 2.573 px > 1.5; edge transition 17.64 px > 3.0 (soft)
+  view 27 APC_0395.dng: RMS 1.732 px > 1.5; edge transition 14.26 px > 3.0 (soft)
+  view 28 APC_0396.dng: RMS 2.099 px > 1.5; edge transition 11.14 px > 3.0 (soft)
+  view 29 APC_0397.dng: RMS 2.849 px > 1.5; edge transition 12.66 px > 3.0 (soft)
+  view 30 APC_0398.dng: RMS 3.074 px > 1.5; edge transition 12.58 px > 3.0 (soft)
+  edge transition width (estimateChessboardSharpness): median 13.73 px, worst 20.15 px
+  transition width vs per-view RMS: Spearman rho = -0.00, no strong link between blur and error
+
+EXIF route (geometry_from_exif): 6.764999865652793 mm, 24 mm equivalent, 4032 x 3024 frame -> pitch 2.4198 um +/- 1.20% (35 mm rounding, half-width 2.1%)
+  published pitch 2.44 um (GSMArena, 9to5Mac): EXIF route differs by -0.83%
+  mean f = 2946.22 +/- 4.37 px (fully correlated bound) vs EXIF-predicted 2795.7 px: +5.38% (calibration sees the lens-to-sensor distance at the focus distance)
+  focal length 7.1292 +/- 0.0864 mm vs EXIF FocalLength 6.764999865652793 mm
+  largest single-corner residual: view 14 (APC_0367.dng) at [ 3689.3   532.9], 13.49 px
+
+Implied radial distortion: -0.92% at 1948 px (outermost calibrated corner), -13.28% at 2524 px (frame corner, extrapolated beyond the data)
+  WARNING: more than 5.0% implied; a phone's main camera has a few percent at most. Suspect the fit (unstable k2/k3, or no views near the corners).
+  undistort figure from APC_0387.dng: edge deviation max/RMS 3.82/2.98 px as captured, 4.31/2.90 px undistorted
+
+RMS reprojection error 2.2682 +/- 0.0780 px (jackknife over 30 views; leave-one-out RMS 2.2263 to 2.2844)
+Binning check: output pitch / photodiode pitch = 1.98 (2 if 2x2 binned), sensor pixels / output pixels = 3.94 (4 if binned) -> binned
+
+focal_length_mm uses the EXIF-route pitch 2.4198 um (camera_specs.pitch_um 2.434 is kept for the homework scripts)
+
+=================== mtf ===================
+lens_id assertion (Prof. McNames, Project 1 page) over 25 slanted-edge files:
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+
+Series center_501mm (5 frames), MTF50 in cycles per green-plane sample, mean +/- sd:
+  center        0.349 +/- 0.005 (n 5, radius 0.10; vertical 0.354, horizontal 0.345)
+  top left      0.306 +/- 0.004 (n 5, radius 0.30; vertical 0.308, horizontal 0.304)
+  top right     0.303 +/- 0.003 (n 5, radius 0.25; vertical 0.287, horizontal 0.318)
+  bottom left   0.284 +/- 0.006 (n 5, radius 0.30; vertical 0.269, horizontal 0.299)
+  bottom right  0.290 +/- 0.005 (n 5, radius 0.25; vertical 0.283, horizontal 0.297)
+
+Series left_bottom_501mm (5 frames), MTF50 in cycles per green-plane sample, mean +/- sd:
+  center        0.208 +/- 0.004 (n 5, radius 0.51; vertical 0.201, horizontal 0.215)
+  top left      0.272 +/- 0.010 (n 5, radius 0.69; vertical 0.265, horizontal 0.278)
+  top right     0.257 +/- 0.002 (n 5, radius 0.32; vertical 0.230, horizontal 0.285)
+  bottom left   0.348 +/- 0.009 (n 5, radius 0.78; vertical 0.361, horizontal 0.335)
+  bottom right  0.186 +/- 0.005 (n 5, radius 0.49; vertical 0.202, horizontal 0.171)
+
+Series left_top_501mm (5 frames), MTF50 in cycles per green-plane sample, mean +/- sd:
+  center        0.250 +/- 0.003 (n 5, radius 0.51; vertical 0.220, horizontal 0.280)
+  top left      0.361 +/- 0.007 (n 5, radius 0.84; vertical 0.322, horizontal 0.401)
+  top right     0.245 +/- 0.003 (n 5, radius 0.53; vertical 0.265, horizontal 0.226)
+  bottom left   0.358 +/- 0.013 (n 5, radius 0.75; vertical 0.361, horizontal 0.355)
+  bottom right  0.249 +/- 0.008 (n 5, radius 0.37; vertical 0.224, horizontal 0.274)
+
+Series right_bottom_501mm (5 frames), MTF50 in cycles per green-plane sample, mean +/- sd:
+  center        0.239 +/- 0.005 (n 5, radius 0.66; vertical 0.238, horizontal 0.239)
+  top left      0.234 +/- 0.005 (n 5, radius 0.40; vertical 0.194, horizontal 0.274)
+  top right     0.354 +/- 0.009 (n 5, radius 0.76; vertical 0.303, horizontal 0.405)
+  bottom left   0.196 +/- 0.004 (n 5, radius 0.56; vertical 0.206, horizontal 0.186)
+  bottom right  0.417 +/- 0.018 (n 5, radius 0.85; vertical 0.430, horizontal 0.403) UNDEREXPOSED (paper at 18% of span)
+
+Series right_top_501mm (5 frames), MTF50 in cycles per green-plane sample, mean +/- sd:
+  center        0.272 +/- 0.004 (n 5, radius 0.57; vertical 0.228, horizontal 0.315)
+  top left      0.230 +/- 0.004 (n 5, radius 0.51; vertical 0.220, horizontal 0.239)
+  top right     0.417 +/- 0.005 (n 5, radius 0.81; vertical 0.364, horizontal 0.470)
+  bottom left   0.256 +/- 0.006 (n 5, radius 0.35; vertical 0.202, horizontal 0.309)
+  bottom right  0.361 +/- 0.009 (n 5, radius 0.72; vertical 0.296, horizontal 0.427)
+
+Datasheet series: center_501mm, left_bottom_501mm, left_top_501mm, right_bottom_501mm, right_top_501mm (center: center_501mm)
+
+Datasheet MTF50 (cycles per green-plane sample; green Nyquist 0.5):
+  center       0.349 +/- 0.005  (series center_501mm, n 5) = 0.175 cy/raw px = 72 cy/mm on the sensor (pitch 2.420 um); 70% of green Nyquist
+  top left     0.361 +/- 0.007  (series left_top_501mm, radius 0.84; no repeat at this radius)
+  top right    0.386 +/- 0.045  (series right_top_501mm, radius 0.78; within 0.008, between series 0.045 from right_bottom_501mm, right_top_501mm)
+  bottom left  0.353 +/- 0.012  (series left_bottom_501mm, radius 0.77; within 0.012, between series 0.007 from left_bottom_501mm, left_top_501mm)
+  bottom right 0.417 +/- 0.018  (series right_bottom_501mm, radius 0.85; no repeat at this radius)
+  corner mean  0.379 +/- 0.013; worst bottom left 0.353; corners average +9% vs center
+
+Two-distance test skipped: no center measurement in ['center_250mm']
+
+=================== noise ===================
+lens_id assertion (Prof. McNames, Project 1 page) over 54 flat-field files:
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  black level: files declare [528.0]; means and span use 527.45 DN
+27 pairs at ISO 64; 14 below 10% of the 3568 DN span used in the fit (pair difference); 0 pair(s) flagged for mean mismatch
+
+Photon transfer, ISO 64, fit below 10% of the span (14 pairs); selected: pair difference
+  pair difference  K = 0.2532 +/- 0.0013 DN/e-   read noise = 7.24 +/- 0.09 e-   intercept c = 3.359 +/- 0.052 DN^2  <- selected
+  gain-matched     K = 0.2532 +/- 0.0013 DN/e-   read noise = 7.24 +/- 0.09 e-   intercept c = 3.359 +/- 0.052 DN^2
+  plane-removed    K = 0.2532 +/- 0.0013 DN/e-   read noise = 7.24 +/- 0.09 e-   intercept c = 3.359 +/- 0.051 DN^2
+  black level: declared 528 DN; measured 527.45 +/- 0.05 DN (dark-frame zero-exposure intercepts: R 527.43, B 527.41, G avg 527.50); means use 527.45 DN
+  same fit with the declared black level 528 DN: K = 0.2532 DN/e-, read noise = 7.39 +/- 0.08 e-, c = 3.499 DN^2
+  light change between frames (eps): median |eps| 0.06%, largest +0.57%
+
+Regimes: read noise and shot noise are equal at the knee, S = sigma_r^2 = 52.4 +/- 1.2 e- = 13.27 DN above the black level (SNR there 5.12). Below it the camera is read-noise limited, above it photon (shot-noise) limited.
+
+Difference image of the brightest unclipped pair (APC_0077.dng / APC_0078.dng, 3259 DN): eps = +0.11%
+  block structure ratio R (about 1 = noise only): plain 0.78, gain-matched 0.78, plane removed 0.78
+  neighbor correlation of the noise: -0.076 along rows, -0.097 down columns (independent pixels: 0 +/- 0.008); the noise's spatial correlation alone predicts R = 0.81
+  -> negative: neighbors' noise goes opposite ways, the signature of sharpening before the DNG is written (it would also raise the measured MTF)
+  fitted gradient: -0.44 DN across the patch in x, +0.88 DN in y
+  reading: no structure beyond noise
+
+Noise power spectrum (24 unclipped pairs averaged; 1 = independent noise):
+  low band 0.02-0.15 cy/sample: 0.63; high band 0.35-0.5: 1.10; high / low = 1.76
+  near Nyquist: rows 1.17, columns 1.18  -> rising toward Nyquist: sharpening-like filtering
+
+Single frame vs pair difference: single-frame K = 0.2767 DN/e- (+9.3% vs the pair fit, same pairs)
+  the excess variance fits DSNU^2 + (p S)^2 with p = 0.73% (PRNU plus shading inside the patch): a bias that grows as S^2, which the pair difference cancels
+
+APC_0070.dng: ISO 64, white 4095, black 528 -> span 3567 DN
+NoiseProfile tag (51041) found in IFD0>SubIFD: 1 pair(s)
+  pair 0: S = 8.8581e-05  O = 9.8742e-07  ->  K = 0.3160 DN/e-, sigma_r = 11.22 e-, knee = 125.8 e-   (vendor/yours: K 1.25, read 1.55)
+yours: K = 0.2532 +/- 0.0013 DN/e-, sigma_r = 7.24 +/- 0.09 e-
+  green plane: vendor/yours K 1.248, read noise 1.550
+
+Dark-frame difference spectrum (read noise only; 21 pairs, ISO 64): low 0.65, high 1.09, high / low = 1.67; neighbor correlation -0.074 rows, -0.076 columns
+  -> same shape as the flat fields: the filtering acts after readout, on all noise
+
+lens_id assertion (Prof. McNames, Project 1 page) over 49 dark frames:
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+black level stored in the file: [528, 528, 528, 528]
+ exposure  n  ISO        R        G        B       G2  g patch  var (DN^2)  read (e-)
+  1/10000  5   64   527.43   527.50   527.40   527.50   527.54        3.42       7.31
+   1/4000  4   64   527.43   527.50   527.40   527.50   527.53        3.42       7.31
+   1/1600  5   64   527.44   527.50   527.41   527.50   527.54        3.43       7.31
+   1/1000  5   64   527.43   527.51   527.41   527.51   527.53        3.42       7.31
+      1/4  5   64   527.45   527.51   527.42   527.51   527.53        3.31       7.18
+      1/3  5   64   527.46   527.51   527.43   527.51   527.53        3.33       7.21
+      1/2  5   64   527.47   527.50   527.44   527.50   527.52        3.35       7.23
+        1 15   64   527.50   527.55   527.47   527.55   527.57        3.32       7.20
+
+shortest exposure, channel mean minus file black level (DN): R -0.57, G -0.50, B -0.60, G2 -0.50
+longest exposure 1 s over 8 exposure groups; K = 0.2532 DN/e-
+ channel     slope (DN/s)           e-/s   level at t=0 - black
+       R   +0.0706 +/-0.0035    +0.28 +/- 0.01          -0.57 DN
+       B   +0.0642 +/-0.0059    +0.25 +/- 0.02          -0.59 DN
+   G avg   +0.0429 +/-0.0105    +0.17 +/- 0.04          -0.50 DN
+channels range +0.17 to +0.28 e-/s; upper bound (max channel + 2 s.e.) = 0.31 e-/s -> 0.31 e- accumulated at 1 s
+  reported (green average): +0.169 +/- 0.041 e-/s; conservative bound 0.306 e-/s; zero-exposure black level 527.50 DN vs declared 527.4458015247707
+
+=================== dynamic_range ===================
+
+Photon transfer fit below 10% of span (14 pairs, ISO 64):
+  K = 0.2532 +/- 0.0013 DN/e-,  c = 3.359 +/- 0.052 DN^2,  read noise = 1.833 DN = 7.24 +/- 0.09 e-
+  saturation capacity = span / K = 3568 / 0.2532 = 14092 +/- 74 e-
+  dynamic range = log2(span / sqrt(c)) = 10.93 +/- 0.01 stops = 65.8 +/- 0.1 dB (K cancels; uncertainty from the intercept)
+
+  Same fit, three floors. Ceiling = span = 3568 DN = 14092 e-. Knee (shot = read noise) at 52.4 e- = 13.27 DN, SNR 5.12 there.
+  floor                                       S_min DN  S_min e-   SNR   ratio        stops  dB (20 log10)  where
+  read-noise floor, S = sigma_r (reported)       1.833      7.24  0.94    1947 10.93 +/- 0.01  65.8 +/- 0.07  below the knee
+  exact SNR = 1 (shot noise included)            1.964      7.76  1.00    1817        10.83           65.2  below the knee
+  SNR = 10                                      34.931    137.98 10.00     102         6.67           40.2  above the knee
+  (6.0206 dB per stop: both columns describe the same ratio.)
+  table written to output/project1/noise/dynamic_range_table.csv
+
+=================== color ===================
+Reference: ColorChecker24 - After November 2014. patch 1 = dark skin, patch 19 = white 9.5 (.05 D), all 24 names match
