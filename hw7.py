@@ -26,6 +26,7 @@ import my_library.denoiser_figures as dnf
 import my_library.image_metadata as im
 import my_library.latex_formatter as lf
 import my_library.noise_measurement as nm
+import my_library.onnx_export as ox
 import my_library.report as report
 from my_library.camera_specs import IPHONE_16_PRO_MAX as cam_spec
 
@@ -50,6 +51,7 @@ PSNR_PEAK = 1.0             # linear light normalized so black = 0 and saturatio
 EVAL_SEED = 12              # problem 12: which crops, and which fresh noise draws
 EVAL_CROP, N_CROPS, N_DRAWS = 128, 8, 5     # problem 12: 128 x 128 crops; 8 random crops; 5 noise draws of one crop
 CORR_SMOOTH_SIGMA = 1.0     # problem 14: smooth the white noise with a 1-pixel Gaussian
+TIMING_SIZE, TIMING_RUNS, TIMING_WARMUP = 512, 10, 1   # problem 17: 512 x 512, ten timed runs after one warm-up
 DENOISER_DEPTH = 6          # problem 6: six 3 x 3 convolution layers (lecture 11's stack)...
 DENOISER_CHANNELS = 32      # ...with 32 channels
 TRAIN_STEPS = 800           # problem 7: 800 steps of batch 16 (override with --train-steps for a quick run)
@@ -1014,4 +1016,80 @@ if __name__ == "__main__":
     report.say("Draft sentences for the write-up (edit in your own words, and check them against CHECK 15a and 15b): "
                + sentence1 + " " + sentence2, indent=4, hang=4)
     report.say(f"Scored against the same {clean_name}, held-out region, peak {PSNR_PEAK:g}, no clipping. Figure: {fig15}.",
+               indent=4)
+
+    problem = 16
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 16: export the Noise2Noise network to ONNX (dynamo=True, height and width free), load it with onnxruntime,
+    run the same input through it and through PyTorch, and report the largest absolute difference and the number it
+    should be compared against."""
+    onnx_path = f"{OUTPUT_PATH}noise2noise_seed{TRAIN_SEED}.onnx"
+    info = ox.export_denoiser(net_n2n, onnx_path)
+    session = ox.load_session(onnx_path)
+
+    report.banner("CHECK", "16a", "the exported file")
+    print(f"    file    {onnx_path}")
+    report.key_values([
+        ("size", f"{info['size_kb']:.0f}", "KB, weights inside the file"),
+        ("ONNX opset", str(info["opset"]), ""),
+        ("input", info["input"][0], str(info["input"][1]).replace("'", "")),
+        ("output", info["output"][0], str(info["output"][1]).replace("'", "")),
+        ("extra files needed", str(len(info["external_files"])), "(0 = one self-contained file)")], indent=4)
+    report.say(f"{info['nodes']} nodes: " + ", ".join(f"{n} x{info['ops'].count(n)}" for n in dict.fromkeys(info["ops"])),
+               indent=4)
+    report.say("height and width are names, not numbers: those two dimensions are free, so the same file runs at any "
+               "image size. The batch (1) and channel (1) counts are fixed.", indent=2)
+
+    noisy_hold = noisy_a[hold]
+    t512 = noisy_hold[500:500 + TIMING_SIZE, :TIMING_SIZE]            # the 512 x 512 input used here and in problem 17
+    sizes = {f"{TIMING_SIZE} x {TIMING_SIZE} crop (the input of item 17)": t512,
+             f"whole held-out region {noisy_hold.shape[0]} x {noisy_hold.shape[1]}": noisy_hold,
+             "odd-sized crop 301 x 257": noisy_hold[100:401, 50:307]}
+    cmp = {name: ox.compare_with_pytorch(net_n2n, session, img) for name, img in sizes.items()}
+    report.banner("CHECK", "16b", "ONNX vs PyTorch on the same input, at three image sizes")
+    report.table(["input", "|ONNX - torch32|", "|torch32 - torch64|", "|ONNX - torch64|"],
+                 [[name, f"{c['ort_vs_torch32']:.2e}", f"{c['torch32_vs_torch64']:.2e}", f"{c['ort_vs_torch64']:.2e}"]
+                  for name, c in cmp.items()], indent=4, left=(0,))
+    report.say("Each entry is the LARGEST absolute difference over every output pixel. torch32 = PyTorch in 32-bit floats "
+               "(the file's precision), torch64 = the same weights and input in 64-bit floats, a near-exact reference.",
+               indent=2)
+
+    main = cmp[next(iter(sizes))]
+    eps32 = float(np.finfo(np.float32).eps)
+    report.banner("DELIVERABLE", f"{problem:02d}", "largest absolute difference, ONNX vs PyTorch")
+    report.key_values([
+        (f"largest |ONNX - PyTorch|, {TIMING_SIZE}x{TIMING_SIZE}", f"{main['ort_vs_torch32']:.2e}", "(linear light, 0-1)"),
+        ("compare against: float32 rounding", f"{main['torch32_vs_torch64']:.2e}", "(PyTorch float32 vs float64)"),
+        ("difference / (eps x largest output)", f"{main['ort_vs_torch32'] / main['eps_scale']:.1f}",
+         f"(eps {eps32:.2e} x {main['out_max']:.3f} = {main['eps_scale']:.1e})")], indent=4)
+    report.say("Draft sentence for the write-up (edit in your own words): ONNX and PyTorch both compute in 32-bit floats but "
+               "add up each convolution's products in different orders, so the two differ by rounding, not by error; the "
+               f"difference ({main['ort_vs_torch32']:.1e}) should be about the size of float32's own rounding error for this "
+               f"network and input ({main['torch32_vs_torch64']:.1e}, the distance from PyTorch float32 to float64), "
+               f"{main['ort_vs_torch32'] / main['eps_scale']:.1f} float32 epsilons of the output, and it is "
+               f"{main['ort_vs_torch32'] * 255:.1e} of one 8-bit gray level "
+               "(1/255), far too small to matter.", indent=4, hang=4)
+
+    problem = 17
+    print(f"\n*~*~*~*~*~*~*~*~*~*~ Problem {problem} ~*~*~*~*~*~*~*~*~*~*")
+    """Item 17: time one forward pass at 512 x 512 through onnxruntime: ten runs after one warm-up run that is thrown
+    away. Report the mean and standard deviation, the image size and the hardware."""
+    seconds, warm = ox.time_session(session, t512, runs=TIMING_RUNS, warmup=TIMING_WARMUP)
+    ms, warm_ms = seconds * 1e3, warm * 1e3
+    hw = ox.hardware_description(session)
+    report.banner("CHECK", "17a", f"{TIMING_RUNS} timed runs ({TIMING_WARMUP} warm-up run thrown away)")
+    report.table(["run", "time [ms]"], [["warm-up (discarded)", f"{warm_ms[0]:.1f}"]] + [None] +
+                 [[k + 1, f"{t:.1f}"] for k, t in enumerate(ms)], indent=4, left=(0,))
+    report.say("The first call is slower (memory is allocated and kernels are chosen on first use), which is why it is "
+               "not counted.", indent=2)
+    report.banner("DELIVERABLE", f"{problem:02d}", "time of one forward pass through onnxruntime")
+    report.key_values([
+        ("time per forward pass", f"{ms.mean():.1f} {report.PM} {ms.std(ddof=1):.1f}", f"ms  (mean {report.PM} std of {TIMING_RUNS} runs)"),
+        ("range", f"{ms.min():.1f} to {ms.max():.1f}", "ms"),
+        ("image size", f"{TIMING_SIZE} x {TIMING_SIZE}", "pixels, 1 channel, float32, batch 1"),
+        ("throughput", f"{TIMING_SIZE * TIMING_SIZE / 1e6 / seconds.mean():.1f}", "megapixels per second")], indent=4)
+    report.say(f"Hardware: {hw['cpu']}, {hw['logical_cores']} logical cores, {hw['machine']}.", indent=4)
+    report.say(f"Software: onnxruntime {hw['onnxruntime']} ({hw['provider']}), {hw['os']}, Python {hw['python']}.", indent=4)
+    report.say(f"The model file is {onnx_path}. The spread is the run-to-run variation on this machine at this moment "
+               "(other programs, power mode and heat all move it); another computer or a GPU needs its own numbers.",
                indent=4)
