@@ -76,3 +76,34 @@ def noise_model_figure(table, fit, path, title):
     fig.tight_layout()
     fig.savefig(path, dpi=130)
     plt.close(fig)
+
+
+def k_vs_iso_figure(table, k_iso64, path, title):
+    """Conversion gain against ISO, log-log: per-pixel and block-mean fits, the camera's DNG
+    NoiseProfile, and the line K = K(ISO 64) x ISO / 64 that pure analog gain would follow.
+
+    Parameters
+    ----------
+    table : DataFrame from project2.run_noise_iso (iso, K_1, K_1_sd, K_ref, K_ref_sd, k_ref, K_vendor).
+    k_iso64 : float, Project 1's K at ISO 64 (DN/e-).
+    """
+    t = table.sort_values("iso")
+    fig, ax = plt.subplots(figsize=(5.5, 4.0))
+    iso = np.geomspace(min(64, t["iso"].min()), max(t["iso"].max(), 64) * 1.2, 50)
+    ax.plot(iso, k_iso64 * iso / 64, "k--", lw=1, label=f"P1 ISO 64 x ISO/64 ({k_iso64} DN/e-)")
+    ax.errorbar(t["iso"], t["K_1"], t["K_1_sd"], fmt="o", ms=5, capsize=3, label="burst, per pixel ($K_1$)")
+    ax.errorbar(t["iso"], t["K_ref"], t["K_ref_sd"], fmt="s", ms=4, mfc="none", capsize=3,
+                label="burst, k x k block means (k: largest that fits)")
+    v = t.dropna(subset=["K_vendor"])
+    if len(v):
+        ax.plot(v["iso"], v["K_vendor"], "^", ms=6, label="DNG NoiseProfile")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("ISO")
+    ax.set_ylabel("conversion gain K [DN/e-]")
+    ax.set_title(title, fontsize=9)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
