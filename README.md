@@ -8,6 +8,7 @@ uv sync --group learning                 # PyTorch, onnxruntime, torchmetrics (a
 uv run python project2.py                # every implemented part, on the committed sample_data/ (the one command)
 uv run python project2.py --part0        # demosaicing rescored against the averaged-burst reference
 uv run python project2.py --data full    # the full capture set in images/ (not in the repo); writes results2.json
+uv run python project2.py --data full --calibrate   # dark frames, flat fields, PTC -> calibration/ (committed)
 uv run pytest                            # the test suite; synthetic data, no images needed
 ```
 

@@ -1,0 +1,60 @@
+data: COMMITTED SAMPLE (sample_data/: 512 x 512 x 16 burst crop, one raw/JPEG pair)
+output: output/project2/sample; results: output/project2/sample/results2.json
+
+=================== calibration (sample data) ===================
+  [Calibration] data: COMMITTED SAMPLE (sample_data/: 512 x 512 x 16 burst crop, one raw/JPEG pair)
+  calibration reads images/; with --data sample the committed calibration/ is used as is
+
+Wrote 0 entries to output/project2/sample/results2.json
+output/project2/sample/results2.json: 9 of 60 entries complete (15%), 51 still open:
+  ablation_stage_1_name: not measured yet
+  ablation_stage_1_change: not measured yet
+  ablation_stage_1_psnr_cost_db: not measured yet
+  ablation_stage_2_name: not measured yet
+  ablation_stage_2_change: not measured yet
+  ablation_stage_2_psnr_cost_db: not measured yet
+  ablation_stage_3_name: not measured yet
+  ablation_stage_3_change: not measured yet
+  ablation_stage_3_psnr_cost_db: not measured yet
+  denoise_reference: not measured yet
+  denoise_ground_truth_frames_averaged: not measured yet
+  denoise_reference_residual_noise_dn: not measured yet
+  denoise_test_iso: not measured yet
+  n_denoise_test_pairs: not measured yet
+  denoise_psnr_noisy_db: not measured yet
+  denoise_classical_method: not measured yet
+  denoise_psnr_classical_db: not measured yet
+  denoise_ssim_classical: not measured yet
+  denoise_psnr_learned_db: not measured yet
+  denoise_ssim_learned: not measured yet
+  perceptual_metric_name: not measured yet
+  perceptual_classical: not measured yet
+  perceptual_learned: not measured yet
+  learned_model_architecture: not measured yet
+  learned_model_parameters: not measured yet
+  training_pairs_source: not measured yet
+  n_training_pairs: not measured yet
+  training_noise_levels_iso: not measured yet
+  training_loss: not measured yet
+  conversion_gain_used_dn_per_e: not measured yet
+  read_noise_used_e: not measured yet
+  export_format: not measured yet
+  latency_image_size_px: not measured yet
+  latency_learned_stage_cpu_ms: not measured yet
+  latency_learned_stage_gpu_ms: not measured yet
+  gpu_device: not measured yet
+  latency_full_pipeline_ms: not measured yet
+  slowest_stage_name: not measured yet
+  slowest_stage_fraction: not measured yet
+  detector_model: not measured yet
+  detector_confidence_threshold: not measured yet
+  n_detector_scenes: not measured yet
+  detections_phone_isp: not measured yet
+  detections_my_isp: not measured yet
+  detections_raw_minimal: not measured yet
+  detector_mean_confidence_phone_isp: not measured yet
+  detector_mean_confidence_my_isp: not measured yet
+  detector_mean_confidence_raw_minimal: not measured yet
+  detector_agreement_my_isp_vs_phone: not measured yet
+  detector_agreement_raw_minimal_vs_phone: not measured yet
+  detector_agreement_definition: not measured yet

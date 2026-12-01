@@ -19,9 +19,12 @@ and written once at the end through my_library.results, which refuses to write a
 does not match misc/results2.template.json. --no-results computes and prints without writing.
 
 Parts (PROJECT2_TRACKER.md tracks status):
+    calibration  Dark frames, flat fields, photon transfer -> calibration/ (--calibrate;
+           --data full only; the sample run uses the committed calibration/).
     part0  Demosaicing scored against the 2x2 reference built from the AVERAGED burst
            (Week 1 / HW5 redone the way [Assignment] asks).
-    part_a Classical pipeline and stage ablation.          (not yet implemented)
+    part_a Classical pipeline (my_library.isp), stage ablation against the burst truth, and
+           the full-resolution run on the committed detector frame.
     part_b Learned denoiser against the classical one.     (not yet implemented)
     part_c ONNX latency and the detector comparison.       (not yet implemented)
 
@@ -42,9 +45,12 @@ import numpy as np
 import pandas as pd
 
 import my_library.burst as bu
+import my_library.calibration as cal
 import my_library.crop_figures as cf
 import my_library.demosaic as dm
 import my_library.image_metadata as meta
+import my_library.isp as isp
+import my_library.isp_figures as ifig
 import my_library.latex_formatter as lf
 import my_library.metrics as mt
 import my_library.report as report
@@ -76,6 +82,15 @@ DEMOSAIC_BURST_DIR = STILL_LIFE_BURSTS / "set3_ISO2000"
 PSNR_PEAK = 1.0          # linear light normalized so black = 0 and saturation = 1
 DEMOSAIC_MARGIN = 4      # px excluded on every side: twice the 2-px reach of the 5x5 MHC kernels (HW5)
 CROP_SIZE = 96           # px, the magnified crop figure
+
+# ---- Calibration and Part A ----
+# White flat-field pairs taken with the current Lightroom profile (PTC + lens shading).
+LINEARITY_DIR = DEFAULT_IMAGES / "Project3/linearity"
+STILL_LIFE_LIGHTING = "cloudy"         # the still life was shot under overcast sky (Q13)
+SAMPLE_SCENE = SAMPLE_DIR / "APC_0689.dng"   # committed detector frame: the full-resolution run
+SCENE_TABLE = Path("misc/detector_scenes.csv")
+ABLATION_MARGIN = 8      # px, display image: MHC reach plus the unsharp-mask kernel
+ABLATION_CROP = 160      # px, the ablation crop figure
 
 
 def data_label(args):
@@ -120,7 +135,9 @@ def part0_source(args):
 
     Returns
     -------
-    dict with name, where, lens, isos, files, frames, cache (.npz path, or None for the sample).
+    dict with name, where, lens, isos, files, frames, cache (.npz path, or None for the sample),
+    origin (plane row, col of the burst's top-left in the full frame) and full_plane_shape (the
+    full frame's plane shape; None for the full set, where the burst IS the full frame).
     """
     if args.data == "sample":
         if not Path(args.sample_burst).exists():
@@ -134,7 +151,9 @@ def part0_source(args):
                 "lens": info["lens_model"], "isos": [info["iso"]], "files": info["files"][:len(stack)],
                 "frames": lambda: (bu.mosaic_to_rggb_planes(m, info["cfa_pattern"], args.black_level, args.saturation)
                                    for m in stack),
-                "cache": None}
+                "cache": None, "origin": tuple(info.get("origin_plane_row_col", (0, 0))),
+                "full_plane_shape": (full_plane_shape(info["full_frame_shape"], info.get("camera_cfa_pattern", "RGGB"))
+                                     if "full_frame_shape" in info else None)}
     burst_dir = Path(args.demosaic_burst)
     paths = sorted(meta.get_image_paths(burst_dir))[:args.max_frames]
     if len(paths) < 2:
@@ -143,7 +162,14 @@ def part0_source(args):
             "isos": sorted({int(meta.raw_metadata(p).iso) for p in paths}),
             "files": [Path(p).name for p in paths],
             "frames": lambda: (bu.load_rggb_planes(p, args.black_level, args.saturation)[0] for p in paths),
-            "cache": args.output / "part0" / f"burst_average_{burst_dir.name}.npz"}
+            "cache": args.output / "part0" / f"burst_average_{burst_dir.name}.npz",
+            "origin": (0, 0), "full_plane_shape": None}
+
+
+def full_plane_shape(mosaic_shape, pattern):
+    """Plane shape of a full frame after the RGGB crop (dm.align_to_rggb): ((H - dr) // 2, (W - dc) // 2)."""
+    dr, dc = dm.rggb_offset(pattern)
+    return ((mosaic_shape[0] - dr) // 2, (mosaic_shape[1] - dc) // 2)
 
 
 def burst_average(source, black_level, saturation, recompute=False):
@@ -346,7 +372,331 @@ def run_part0(args):
 
 
 # =============================================================================
-# Parts A-C: placeholders until each is implemented
+# Calibration (full data only): dark frames, flat fields, photon transfer -> calibration/
+# =============================================================================
+
+def run_calibration(args):
+    """Measure the Part A camera constants from images/ and write them to calibration/.
+
+    Dark frames (DARK_FRAMES_DIR/ISO*): black level, read noise and fixed-pattern noise per
+    channel, hot / stuck pixels (and warm ones, recorded but not corrected; calibration.hot_pixels).
+    Flat fields (--linearity, the white flat-field pairs taken with the current Lightroom profile):
+    per-channel lens shading, dead / bright pixels, and the photon transfer curve (Project 1's
+    measure_ptc). Each product is independent: a missing folder or a failed fit is reported and the
+    rest is still written. Committed outputs: calibration/dark_frames.csv, defect_pixels.csv,
+    noise_model.csv, shading_rggb.npy/.json.
+    """
+    announce(args, "Calibration")
+    if args.data != "full":
+        print("  calibration reads images/; with --data sample the committed calibration/ is used as is")
+        return {}
+    out_dir = args.output / "calibration"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cal.CAL_DIR.mkdir(exist_ok=True)
+    report.banner("CALIBRATION", "A", "dark frames, flat fields and photon transfer (current Lightroom profile)")
+
+    dark_rows, defect_tables = [], []
+    for folder in sorted(p for p in Path(args.dark_frames).iterdir() if p.is_dir()) if Path(args.dark_frames).exists() else []:
+        paths = sorted(meta.get_image_paths(folder))
+        if len(paths) < 2:
+            continue
+        check_lens(paths, args.expected_lens)
+        stats = cal.dark_frame_statistics(paths)
+        hot = cal.hot_pixels(stats).assign(source=f"dark ISO {stats['iso']}")
+        counts = hot.groupby(["plane", "kind"]).size().unstack(fill_value=0).reindex(
+            index=range(4), columns=["hot", "stuck", "warm"], fill_value=0)
+        dark_rows.append(cal.black_and_read_noise(stats, hot).assign(
+            hot_pixels=counts["hot"].to_numpy(), stuck_pixels=counts["stuck"].to_numpy(),
+            warm_pixels=counts["warm"].to_numpy()))
+        defect_tables.append(hot)
+        n = counts.sum()
+        print(f"  {report.rel(folder)}: {stats['n']} frames, ISO {stats['iso']}: {n['hot']} hot, {n['stuck']} stuck "
+              f"(corrected); {n['warm']} warm (recorded, not corrected)")
+    if not dark_rows:
+        print(f"  WARNING: no dark frames under {report.rel(args.dark_frames)}; black level stays {args.black_level} DN")
+    dark = pd.concat(dark_rows, ignore_index=True) if dark_rows else pd.DataFrame()
+
+    flats = sorted(meta.get_image_paths(args.linearity)) if Path(args.linearity).exists() else []
+    noise_rows = []
+    if flats:
+        check_lens(flats, args.expected_lens)
+        iso = int(meta.raw_metadata(flats[0]).iso)
+        black4, black_src = cal.black_levels({"dark": dark}, iso, args.black_level)
+        flat, used = cal.flat_field_mean(flats, black4.reshape(4, 1, 1), args.saturation)
+        maps = cal.shading_maps(flat)
+        cal.save_shading(maps, {"factor": cal.SHADING_FACTOR, "full_plane_shape": list(flat.shape[1:]),
+                                "source": report.rel(args.linearity), "files_used": used, "iso": iso,
+                                "black": black_src})
+        fd = cal.flat_defects(flat).assign(source="flat field")
+        defect_tables.append(fd)
+        ifig.shading_figure(maps, out_dir / "partA_shading_maps.png",
+                            f"Lens shading per Bayer channel, {len(used)} flat fields, ISO {iso}")
+        print(f"  {report.rel(args.linearity)}: {len(flats)} files, {len(used)} well-exposed flats -> shading; "
+              f"{(fd.kind == 'dead').sum()} dead and {(fd.kind == 'bright').sum()} bright pixels")
+        print(f"    corner / center: " + ", ".join(f"{n} {m[0, 0]:.2f}" for n, m in zip(bu.RGGB_PLANES, maps)))
+        try:
+            ptc = cal.photon_transfer(args.linearity, args.saturation, float(black4.mean()))
+            noise_rows.append(ptc)
+            r = ptc.iloc[0]
+            print(f"    photon transfer (ISO {r.iso}, {r.n_pairs} pairs): K = {report.pm(r.K_dn_per_e, r.K_sd, 4)} DN/e-, "
+                  f"read noise = {report.pm(r.read_e, r.read_sd_e, 2)} e-  (Project 1: 0.2532 DN/e-, 7.24 e-)")
+        except (SystemExit, ValueError, KeyError) as e:
+            print(f"    WARNING: photon transfer fit failed ({e}); flat fields still used for shading")
+    else:
+        print(f"  WARNING: no flat fields in {report.rel(args.linearity)}; lens shading will be skipped")
+
+    defects = pd.concat(defect_tables, ignore_index=True) if defect_tables else pd.DataFrame(
+        columns=["plane", "row", "col", "kind", "source"])
+    if not dark.empty:
+        dark.to_csv(cal.CAL_DIR / "dark_frames.csv", index=False)
+    defects.to_csv(cal.CAL_DIR / "defect_pixels.csv", index=False)
+    if noise_rows:
+        pd.concat(noise_rows, ignore_index=True).to_csv(cal.CAL_DIR / "noise_model.csv", index=False)
+    if not dark.empty:
+        rows = [[f"{r.iso}", r.channel, f"{r.black_dn:.2f} ± {r.black_se_dn:.2f}", f"{r.read_dn:.2f}", f"{r.fpn_dn:.2f}"]
+                for r in dark.itertuples()]
+        report.table(["ISO", "channel", "black [DN]", "read noise [DN]", "dark FPN [DN]"], rows, left=(1,))
+        latex = out_dir / "partA_dark_frames.txt"
+        lf.generate_table([[str(r.iso) for r in dark.itertuples()], list(dark.channel),
+                           [lf.latex_pm(r.black_dn, r.black_se_dn, 2) for r in dark.itertuples()],
+                           [f"{v:.2f}" for v in dark.read_dn], [f"{v:.2f}" for v in dark.fpn_dn]],
+                          ["ISO", "Channel", "Black level (DN)", "Read noise (DN)", "Dark FPN (DN)"],
+                          caption="Dark frames (lens capped, 1/10 s, current Lightroom profile): black level as the "
+                                  "median of per-pixel means with its standard error, read noise as the rms temporal "
+                                  "sd of one frame, fixed-pattern noise as the spread of per-pixel means with the "
+                                  "temporal part removed. Defective pixels excluded.",
+                          output_path=str(latex), VERBOSE=False, align="llrrr", label="tab:partA_dark")
+        print(f"    LaTeX: {report.rel(latex)}")
+    print(f"  wrote {report.rel(cal.CAL_DIR)}/: dark_frames.csv, defect_pixels.csv ({len(defects)} rows)"
+          f"{', noise_model.csv' if noise_rows else ''}{', shading_rggb.npy/.json' if flats else ''}")
+    return {}
+
+
+# =============================================================================
+# Part A: the classical pipeline and its ablation
+# =============================================================================
+
+def still_life_calibration(args, calib, iso, origin, shape, full_shape):
+    """The pipeline's constants for a region of the still life (cloudy daylight, Q13)."""
+    black4, black_src = cal.black_levels(calib, iso, args.black_level)
+    gains, gains_sd, n_g = cal.white_balance_gains(STILL_LIFE_LIGHTING)
+    M, M_sd, n_m = cal.color_matrix(STILL_LIFE_LIGHTING)
+    shading = None
+    if "shading" in calib:
+        info = calib["shading_info"]
+        shading = cal.expand_shading(calib["shading"], full_shape or tuple(info["full_plane_shape"]), origin, shape)
+    return {"black": black4, "black_source": black_src, "saturation": args.saturation,
+            "defects": cal.local_defects(calib, origin, shape, iso), "shading": shading,
+            "wb_gains": gains, "wb_gains_sd": gains_sd, "M": M, "M_sd": M_sd, "n_charts": (n_g, n_m),
+            "A": cal.camera_to_srgb(M), "exposure": None,
+            "sharpen": (isp.SHARPEN_SIGMA, isp.SHARPEN_AMOUNT)}
+
+
+def clean_text(psnr_db):
+    """The clean-input PSNR for a table: "identical" when the output equals the truth exactly
+    (infinite PSNR: removing denoising from a clean input reproduces the truth pipeline)."""
+    return "identical" if np.isinf(psnr_db) else f"{psnr_db:.1f}"
+
+
+def short_change(text, width=30):
+    """The ablation's description cut to fit the console table (the CSV and LaTeX keep it whole)."""
+    return text if len(text) <= width else text[:width - 3].rstrip(" ,(") + "..."
+
+
+def to_dn(planes_linear, black_level, saturation):
+    """Inverse of the linear conversion Part 0 used (one black level): DN = black + x (sat - black)."""
+    return black_level + np.asarray(planes_linear, np.float64) * (saturation - black_level)
+
+
+def run_part_a(args):
+    """Part A: the classical pipeline on the still-life burst, its ablation, and one full frame.
+
+    Ground truth and test input (both from the burst of Part 0, so nothing is simulated):
+      truth   the correct pipeline WITHOUT denoising, run on the mean of the OTHER n - 1 aligned
+              frames (leave-one-out, so its noise is independent of the test frame's)
+      test    frame 0 alone, through the correct pipeline and through each ablation
+    Every pipeline uses the same exposure (set once on the truth), so a brightness change caused
+    by a stage counts as that stage's error. Scores: PSNR and SSIM of the display image against
+    the truth, scene-sampling uncertainty over tiles; an ablation's cost is baseline PSNR minus
+    its PSNR, paired by tile (positive = the correct order is better, as the template asks).
+    Noise model for denoising: fitted from frame 0 against the leave-one-out mean
+    (bu.noise_model_from_burst), no spatial assumption needed.
+    Then the same pipeline at full resolution on the committed detector frame, timed per stage.
+    """
+    data = announce(args, "Part A")
+    out_dir = args.output / "partA"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    calib = cal.load_calibration()
+    source = part0_source(args)
+    avg = burst_average(source, args.black_level, args.saturation, args.recompute)
+    n, iso = avg["n"], source["isos"][0]
+    edge = bu.valid_margin(avg["shifts"])
+    crop = (slice(None), slice(edge, -edge), slice(edge, -edge))
+    first_lin, mean_lin = avg["first"][crop].astype(np.float64), avg["mean"][crop]
+    loo_lin = (n * mean_lin - first_lin) / (n - 1)
+    shape = first_lin.shape[1:]
+    origin = (source["origin"][0] + edge, source["origin"][1] + edge)
+    full_shape = source["full_plane_shape"] or avg["mean"].shape[1:]
+    still_life_cal = still_life_calibration(args, calib, iso, origin, shape, full_shape)
+
+    fit = bu.noise_model_from_burst(first_lin, loo_lin, n)
+    # b < 0 is not a variance: the read-noise floor is below what the bins resolve. The
+    # denoiser uses b = 0 then (shot noise only); the fit itself is reported as measured.
+    still_life_cal["noise"] = (fit["a"], max(fit["b"], 0.0))
+    span = args.saturation - args.black_level
+    K = fit["a"] * span
+    K_sd = fit["a_sd"] * span
+    read_e = np.sqrt(max(fit["b"], 0)) * span / K
+
+    report.banner("PART", "A", f"classical pipeline and ablation ({data})")
+    report.say(f"burst {source['where']}, ISO {iso}, {n} frames; region {shape[1] * 2} x {shape[0] * 2} px "
+               f"at plane origin {origin}", indent=4, hang=4)
+    missing = [k for k in ("shading", "defects", "dark") if k not in calib]
+    if missing:
+        report.say(f"WARNING: calibration/ has no {', '.join(missing)} yet; run `uv run python project2.py "
+                   f"--data full --calibrate` (stages without calibration are skipped).", indent=4, hang=4)
+    report.key_values([
+        ("black level [DN]", " ".join(f"{b:.1f}" for b in still_life_cal["black"]), f"R G1 G2 B; {still_life_cal['black_source']}"),
+        ("defective pixels in region", f"{len(still_life_cal['defects'])}", "calibration/defect_pixels.csv"),
+        ("lens shading", "per channel" if still_life_cal["shading"] is not None else "SKIPPED", "calibration/shading_rggb"),
+        ("white balance gains R G B", " ".join(f"{g:.3f}" for g in still_life_cal["wb_gains"]),
+         f"{STILL_LIFE_LIGHTING}, {still_life_cal['n_charts'][0]} charts, sd " + " ".join(f"{v:.3f}" for v in still_life_cal["wb_gains_sd"])),
+        ("color matrix", STILL_LIFE_LIGHTING, f"{still_life_cal['n_charts'][1]} chart matrices, max sd {still_life_cal['M_sd'].max():.3f}"),
+        ("noise model a", f"{fit['a']:.3e}", f"± {fit['a_sd']:.1e}  (var = a x + b, linear)"),
+        ("noise model b", f"{fit['b']:.2e}", f"± {fit['b_sd']:.1e}" + ("  (< 0: denoiser uses 0)" if fit["b"] < 0 else "")),
+        ("conversion gain K = a span", f"{K:.3f} ± {K_sd:.3f}", f"DN/e-; P1 ISO 64 x {iso}/64 = {0.2532 * iso / 64:.3f}"),
+        ("read noise sqrt(b) span / K", f"{read_e:.2f}", "e-" + ("  (not resolved)" if fit["b"] <= 0 else ""))])
+    ifig.noise_model_figure(fit["table"], fit, out_dir / "partA_noise_model.png",
+                            f"Noise model from the burst (frame 0 vs. mean of the other {n - 1}), ISO {iso}")
+    fit["table"].to_csv(out_dir / "partA_noise_model_bins.csv", index=False)
+
+    truth_dn = to_dn(loo_lin, args.black_level, args.saturation)
+    test_dn = to_dn(first_lin, args.black_level, args.saturation)
+    truth, tinfo = isp.run_pipeline(truth_dn, still_life_cal, isp.without(isp.BASELINE, "denoise"))
+    still_life_cal["exposure"] = tinfo["exposure"]
+    base, binfo = isp.run_pipeline(test_dn, still_life_cal)
+    m = ABLATION_MARGIN
+    base_p = mt.psnr_with_uncertainty(base, truth, 1.0, m, tuple(args.tiles))
+    base_s = mt.ssim_with_uncertainty(base, truth, 1.0, m, tuple(args.tiles))
+    clean = lambda order, method="mhc": dm.psnr(isp.run_pipeline(truth_dn, still_life_cal, order, method)[0], truth, 1.0, m)
+    records = [{"stage": "correct pipeline", "change": "none (baseline)", "psnr_db": base_p["psnr"],
+                "psnr_sd_db": base_p["sd"], "ssim": base_s["ssim"], "ssim_sd": base_s["sd"],
+                "cost_db": 0.0, "cost_sd_db": 0.0, "clean_input_psnr_db": clean(isp.BASELINE)}]
+    images = {"truth (n-1 frame mean, no denoise)": truth, "correct pipeline, one frame": base}
+    for k, (stage, change, order, method) in enumerate(isp.ABLATIONS):
+        img, _ = isp.run_pipeline(test_dn, still_life_cal, order, method)
+        p = mt.psnr_with_uncertainty(img, truth, 1.0, m, tuple(args.tiles))
+        s = mt.ssim_with_uncertainty(img, truth, 1.0, m, tuple(args.tiles))
+        cost, cost_sd = mt.psnr_difference(base_p, p)
+        records.append({"stage": stage, "change": change, "psnr_db": p["psnr"], "psnr_sd_db": p["sd"],
+                        "ssim": s["ssim"], "ssim_sd": s["sd"], "cost_db": cost, "cost_sd_db": cost_sd,
+                        "clean_input_psnr_db": clean(order, method)})
+        images[f"{stage}: {change}"] = img
+    table = pd.DataFrame(records).assign(data=args.data, iso=iso, frames=n, exposure=still_life_cal["exposure"])
+    table.to_csv(out_dir / "partA_ablation.csv", index=False)
+
+    report.banner("DELIVERABLE", "A", f"stage ablation: PSNR cost against the burst truth ({data})")
+    report.say(f"Display sRGB, peak 1, {m}-px margin; +/- is the scene-sampling sd over "
+               f"{args.tiles[0]} x {args.tiles[1]} tiles, costs paired by tile. Positive cost = the "
+               f"correct pipeline is better. Rows 1-3 are the ones reported in results2.json.", indent=4)
+    rows = [[f"{r.stage}", short_change(r.change, 26), report.pm(r.psnr_db, r.psnr_sd_db, 2), f"{r.ssim:.3f}",
+             "" if i == 0 else report.pm(r.cost_db, r.cost_sd_db, 2, signed=True), clean_text(r.clean_input_psnr_db)]
+            for i, r in enumerate(table.itertuples())]
+    report.table(["stage", "change", "PSNR [dB]", "SSIM", "cost [dB]", "clean"], rows, left=(0, 1))
+    report.say("clean = PSNR of the same pipeline run on the noise-free mean instead of one frame. High: "
+               "the change matters only through noise. Low: it changes the image itself. The truth "
+               "is the correct pipeline's own output, so changes to demosaicing and white balance are "
+               "partly scored for differing from MHC / balance-first; Part 0 is the unbiased "
+               "demosaicing comparison.", indent=4)
+    abl = table.iloc[1:]
+    lec7 = abl[abl.change.str.startswith("removed (DN")].iloc[0]
+    mhc = abl[abl.stage == "demosaicing"].iloc[0]
+    report.say(f"Lecture 7's claim on this camera: skipping the black level costs "
+               f"{report.pm(lec7.cost_db, lec7.cost_sd_db, 2)} dB; the whole bilinear -> MHC improvement is "
+               f"{report.pm(mhc.cost_db, mhc.cost_sd_db, 2)} dB.", indent=4, hang=4)
+    latex = out_dir / "partA_ablation.txt"
+    lf.generate_table([list(table.stage), list(table.change),
+                       [lf.latex_pm(r.psnr_db, r.psnr_sd_db, 2) for r in table.itertuples()],
+                       [lf.latex_pm(r.ssim, r.ssim_sd, 4) for r in table.itertuples()],
+                       ["---"] + [lf.latex_pm(r.cost_db, r.cost_sd_db, 2, signed=True) for r in abl.itertuples()],
+                       [clean_text(v) for v in table.clean_input_psnr_db]],
+                      ["Stage", "Change", "PSNR (dB)", "SSIM", "Cost (dB)", "Clean input (dB)"],
+                      caption=f"Stage ablation on the still-life burst (ISO {iso}, {data}). Truth: the correct "
+                              f"pipeline without denoising on the mean of {n - 1} aligned frames; test: one other "
+                              f"frame. Display sRGB, {m}-px margin, uncertainties the standard error over "
+                              f"{args.tiles[0]} $\\times$ {args.tiles[1]} tiles; costs paired by tile, positive "
+                              f"when the correct pipeline is better. Clean input: the same pipeline on the "
+                              f"noise-free mean, which separates a change's effect on the image from its "
+                              f"interaction with noise (the truth is the correct pipeline's own output, so "
+                              f"demosaicing and white-balance changes are partly scored for differing from it).",
+                      output_path=str(latex), VERBOSE=False, align="llrrrr", label="tab:partA_ablation")
+    print(f"    LaTeX: {report.rel(latex)}")
+    print(f"    table (CSV): {report.rel(out_dir / 'partA_ablation.csv')}")
+
+    size = min(ABLATION_CROP, truth.shape[0] - 2 * m, truth.shape[1] - 2 * m)
+    row, col = dm.busiest_crop(truth[m:-m, m:-m], size)
+    fig = out_dir / "partA_ablation_crops.png"
+    ifig.crop_grid(list(images.items()), row + m, col + m, size, fig,
+                   f"Part A ablation, ISO {iso} ({data}); same crop, same exposure")
+    for name, img in (("truth", truth), ("baseline", base)):
+        ifig.save_display(img, out_dir / f"partA_still_life_{name}.jpg")
+    print(f"    figures: {report.rel(fig)}, {report.rel(out_dir / 'partA_noise_model.png')}, "
+          f"partA_still_life_truth.jpg / _baseline.jpg")
+
+    times = full_frame_demo(args, calib, out_dir, data)
+    entries = {}
+    for k, r in enumerate(abl.head(3).itertuples(), start=1):
+        entries[f"ablation_stage_{k}_name"] = r.stage
+        entries[f"ablation_stage_{k}_change"] = r.change
+        entries[f"ablation_stage_{k}_psnr_cost_db"] = res.pair(round(r.cost_db, 3), round(r.cost_sd_db, 3))
+    return entries
+
+
+def full_frame_demo(args, calib, out_dir, data):
+    """The correct pipeline on the committed detector frame at full resolution, timed per stage.
+
+    White balance and color matrix come from that scene's lighting label in
+    misc/detector_scenes.csv; the noise model from the frame itself (dm.estimate_noise_model,
+    neighbors cancel the scene) because a single photograph has no burst.
+    """
+    raw = Path(args.sample_scene)
+    if not raw.exists():
+        print(f"    (no {report.rel(raw)}; full-frame run skipped)")
+        return None
+    scenes = pd.read_csv(SCENE_TABLE, dtype=str, keep_default_na=False).set_index("stem")
+    lighting = scenes.loc[raw.stem, "lighting"] if raw.stem in scenes.index and scenes.loc[raw.stem, "lighting"] in \
+        cal.LIGHTING_ROUNDS else STILL_LIFE_LIGHTING
+    planes, _ = bu.load_rggb_planes_dn(raw)
+    iso = int(meta.raw_metadata(raw).iso)
+    black4, _ = cal.black_levels(calib, iso, args.black_level)
+    shading = None
+    if "shading" in calib:
+        shading = cal.expand_shading(calib["shading"], tuple(calib["shading_info"]["full_plane_shape"]),
+                                     (0, 0), planes.shape[1:])
+    lin = isp.subtract_black(planes, black4, args.saturation)
+    model = dm.estimate_noise_model(bu.planes_to_mosaic(lin))
+    M, _, _ = cal.color_matrix(lighting)
+    c = {"black": black4, "saturation": args.saturation, "defects": cal.local_defects(calib, (0, 0), planes.shape[1:], iso),
+         "shading": shading, "wb_gains": cal.white_balance_gains(lighting)[0], "A": cal.camera_to_srgb(M),
+         "noise": (model["a"], model["b"]), "exposure": None, "sharpen": (isp.SHARPEN_SIGMA, isp.SHARPEN_AMOUNT)}
+    out, info = isp.run_pipeline(planes, c)
+    name = f"partA_full_frame_{raw.stem}.jpg"
+    ifig.save_display(out, out_dir / name)
+    t = pd.DataFrame({"stage": list(info["times"]), "seconds": list(info["times"].values())})
+    t["fraction"] = t.seconds / t.seconds.sum()
+    t.to_csv(out_dir / f"partA_stage_times_{raw.stem}.csv", index=False)
+    report.banner("PART", "A", f"full-resolution run: {raw.name} ({data})")
+    report.say(f"{out.shape[1]} x {out.shape[0]} px, ISO {iso}, lighting {lighting!r} (misc/detector_scenes.csv); "
+               f"noise model from the frame itself: a = {model['a']:.2e}, b = {model['b']:.2e}", indent=4, hang=4)
+    report.table(["stage", "time [s]", "share"],
+                 [[r.stage, f"{r.seconds:.2f}", f"{100 * r.fraction:.0f}%"] for r in t.itertuples()]
+                 + [["total", f"{t.seconds.sum():.2f}", "100%"]], left=(0,))
+    print(f"    image: {report.rel(out_dir / name)}; times: {report.rel(out_dir / f'partA_stage_times_{raw.stem}.csv')}")
+    return t
+
+
+# =============================================================================
+# Parts B-C: placeholders until each is implemented
 # =============================================================================
 
 def _not_yet(name):
@@ -357,8 +707,9 @@ def _not_yet(name):
     return run
 
 
-PARTS = {"part0": run_part0,
-         "part_a": _not_yet("Part A, classical pipeline and ablation"),
+PARTS = {"calibration": run_calibration,
+         "part0": run_part0,
+         "part_a": run_part_a,
          "part_b": _not_yet("Part B, learned denoiser"),
          "part_c": _not_yet("Part C, deployment and detector")}
 
@@ -367,6 +718,8 @@ def build_parser():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     steps = p.add_argument_group("parts (none given = all)")
+    steps.add_argument("--calibrate", dest="calibration", action="store_true",
+                       help="dark frames, flat fields, PTC -> calibration/ (--data full only)")
     steps.add_argument("--part0", action="store_true", help="demosaicing vs. the averaged-burst reference")
     steps.add_argument("--part-a", dest="part_a", action="store_true", help="classical pipeline and ablation")
     steps.add_argument("--part-b", dest="part_b", action="store_true", help="learned denoiser")
@@ -392,6 +745,14 @@ def build_parser():
     p0.add_argument("--tiles", type=int, nargs=2, default=list(mt.DEFAULT_TILES), metavar=("ROWS", "COLS"),
                     help=f"tiles for the uncertainty (default: {mt.DEFAULT_TILES[0]} {mt.DEFAULT_TILES[1]})")
     p0.add_argument("--recompute", action="store_true", help="ignore the cached burst average")
+
+    pa = p.add_argument_group("calibration and Part A options")
+    pa.add_argument("--dark-frames", type=Path, default=DARK_FRAMES_DIR,
+                    help=f"folder of per-ISO dark-frame folders (default: {DARK_FRAMES_DIR})")
+    pa.add_argument("--linearity", type=Path, default=LINEARITY_DIR,
+                    help=f"white flat-field pairs, current Lightroom profile (default: {LINEARITY_DIR})")
+    pa.add_argument("--sample-scene", type=Path, default=SAMPLE_SCENE,
+                    help=f"raw frame for the full-resolution run (default: {SAMPLE_SCENE})")
     return p
 
 

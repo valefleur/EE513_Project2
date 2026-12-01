@@ -23,15 +23,24 @@
     0.00272
   ],
   "_comment_ablation": "Cost in PSNR of moving or removing each stage, against the correct pipeline. Positive means the correct order is better. At least three stages.",
-  "ablation_stage_1_name": null,
-  "ablation_stage_1_change": null,
-  "ablation_stage_1_psnr_cost_db": null,
-  "ablation_stage_2_name": null,
-  "ablation_stage_2_change": null,
-  "ablation_stage_2_psnr_cost_db": null,
-  "ablation_stage_3_name": null,
-  "ablation_stage_3_change": null,
-  "ablation_stage_3_psnr_cost_db": null,
+  "ablation_stage_1_name": "black level",
+  "ablation_stage_1_change": "moved after defect correction and lens shading",
+  "ablation_stage_1_psnr_cost_db": [
+    17.827,
+    0.602
+  ],
+  "ablation_stage_2_name": "white balance",
+  "ablation_stage_2_change": "swapped with demosaicing (gains applied to RGB after MHC)",
+  "ablation_stage_2_psnr_cost_db": [
+    3.156,
+    0.126
+  ],
+  "ablation_stage_3_name": "sharpening",
+  "ablation_stage_3_change": "moved first, before black level (unsharp mask per Bayer plane on raw DN)",
+  "ablation_stage_3_psnr_cost_db": [
+    0.747,
+    0.037
+  ],
   "_comment_denoise": "Ground truth is the averaged burst. Report the residual noise you estimate is left in it.",
   "denoise_reference": null,
   "denoise_ground_truth_frames_averaged": null,

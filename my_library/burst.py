@@ -10,6 +10,7 @@ import functools
 
 import cv2
 import numpy as np
+import pandas as pd
 import rawpy
 from skimage.registration import phase_cross_correlation
 
@@ -643,9 +644,40 @@ def mosaic_to_rggb_planes(mosaic_dn, pattern, black_level, saturation):
     -------
     float32 array (4, h, w), RGGB_PLANES order.
     """
+    if np.ndim(black_level) or np.ndim(saturation):
+        raise ValueError("mosaic_to_rggb_planes takes ONE black level and saturation: they are applied to the "
+                         "whole mosaic before it is split, so per-channel values would broadcast it into copies. "
+                         "For a per-channel black level use load_rggb_planes_dn and subtract per plane "
+                         "(isp.subtract_black).")
     mosaic = dm.align_to_rggb(np.asarray(mosaic_dn), dm.rggb_offset(pattern))
     lin = ll.raw_to_linear_light(mosaic, black_level, saturation, clip=False)
     return rggb_planes(lin).astype(np.float32)
+
+
+def load_rggb_planes_dn(path):
+    """One raw file -> its four color planes as raw digital numbers (uint16), RGGB order.
+
+    The same crop and plane layout as load_rggb_planes, with nothing subtracted or scaled:
+    the input of the Part A pipeline, whose first stage is the black level.
+
+    Returns
+    -------
+    planes : uint16 array (4, h, w).
+    pattern : str, the file's own CFA pattern.
+    """
+    with rawpy.imread(str(path)) as raw:
+        pattern = dm.cfa_pattern(raw)
+        planes = rggb_planes(dm.align_to_rggb(raw.raw_image_visible, dm.rggb_offset(pattern))).copy()
+    return planes, pattern
+
+
+def planes_to_mosaic(planes):
+    """Inverse of rggb_planes: interleave (4, h, w) R, G1, G2, B planes into an RGGB (2h, 2w) mosaic."""
+    p = np.asarray(planes)
+    _, h, w = p.shape
+    m = np.empty((2 * h, 2 * w), p.dtype)
+    m[0::2, 0::2], m[0::2, 1::2], m[1::2, 0::2], m[1::2, 1::2] = p
+    return m
 
 
 def load_rggb_planes(path, black_level, saturation):
@@ -747,3 +779,47 @@ def half_split_sigma(mean_a, mean_b, n_a, n_b):
     scale = np.sqrt((n_a + n_b) * (1 / n_a + 1 / n_b))
     s_std, s_mad = std_and_mad_sigma(d)
     return s_std / scale, s_mad / scale
+
+
+def noise_model_from_burst(single, loo_mean, n, n_bins=24, max_signal=0.9):
+    """Fit var(x) = a x + b from one frame and the mean of the OTHER frames of its burst.
+
+    Math: d = single - loo_mean, where loo_mean averages the n - 1 other aligned frames, so the
+    scene cancels and d is noise only (plus residual misalignment at edges):
+        var(d) = s^2(x) + s^2(x) / (n - 1) = s^2(x) n / (n - 1)  ->  s^2 = var(d) (n - 1) / n.
+    Pixels are binned by the quiet signal loo_mean (equal counts per bin, below max_signal so
+    clipping does not squeeze the noise); in each bin s^2 is estimated robustly as
+    (1.4826 MAD(d))^2 (edges barely move it); a straight line weighted by sqrt(count) / s^2
+    gives a and b. Unlike dm.estimate_noise_model (one frame, neighbors cancel the scene) no
+    spatial assumption is needed, so correlated noise between neighbors (Lightroom's processing)
+    does not bias it. Linear units, before any gain: a = K / span and b = (K sigma_e / span)^2,
+    so K = a span (DN/e-) and the read noise is sqrt(b) span / K electrons.
+
+    Parameters
+    ----------
+    single, loo_mean : arrays of the same shape (e.g. (4, h, w) planes), linear light.
+    n : int, number of frames in the burst (single + the n - 1 in loo_mean).
+
+    Returns
+    -------
+    dict with a, b, a_sd, b_sd (fit covariance) and table (pandas.DataFrame: signal, variance,
+    count per bin).
+    """
+    s, d = np.asarray(loo_mean, float).ravel(), (np.asarray(single, float) - np.asarray(loo_mean, float)).ravel()
+    keep = (s < max_signal) & (s > -0.01)
+    s, d = s[keep], d[keep]
+    edges = np.quantile(s, np.linspace(0, 1, n_bins + 1))
+    idx = np.clip(np.searchsorted(edges, s, side="right") - 1, 0, n_bins - 1)
+    rows = []
+    for k in range(n_bins):
+        dk = d[idx == k]
+        if dk.size < 100:
+            continue
+        mad = np.median(np.abs(dk - np.median(dk)))
+        rows.append({"signal": float(s[idx == k].mean()),
+                     "variance": float((1.4826 * mad) ** 2 * (n - 1) / n), "count": int(dk.size)})
+    t = pd.DataFrame(rows)
+    (a, b), cov = np.polyfit(t["signal"], t["variance"], 1,
+                             w=np.sqrt(t["count"]) / np.maximum(t["variance"], 1e-30), cov=True)
+    return {"a": float(a), "b": float(b), "a_sd": float(np.sqrt(cov[0, 0])), "b_sd": float(np.sqrt(cov[1, 1])),
+            "table": t}
