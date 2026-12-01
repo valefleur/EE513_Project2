@@ -1,0 +1,2 @@
+source,iso,K_dn_per_e,K_sd,read_e,read_sd_e,c_dn2,black_dn,n_pairs,method
+flat-field pairs (photon transfer),200,0.789656646914,0.00323394229102,2.85683204982,0.019420254457,5.08915888166,527.46055603,16,pair difference

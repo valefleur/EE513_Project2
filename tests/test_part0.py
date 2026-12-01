@@ -305,3 +305,44 @@ def test_export_burst_crop_picks_a_detailed_unclipped_window(monkeypatch):
     assert r + 32 <= 70 or c + 32 <= 80                # avoids the clipped block
     assert 0 <= r <= 60 and 0 <= c <= 60               # overlaps the detailed corner
     np.testing.assert_array_equal(bu.rggb_planes(stack[0]), bu.rggb_planes(rggb)[:, r:r + 32, c:c + 32])
+
+
+def test_cosite_reference_moves_r_and_b_to_the_block_center():
+    """A band-limited scene sampled at the four Bayer sites: after co-siting, R and B equal the
+    scene at the block center (where G's two sites are centered), away from the padded edges."""
+    h = w = 128                                                     # mosaic
+    f = lambda y, x: 0.5 + 0.2 * np.sin(2 * np.pi * 3 * x / w + 0.3) + 0.15 * np.cos(2 * np.pi * 5 * y / h)
+    yy, xx = np.mgrid[0:h // 2, 0:w // 2] * 2.0
+    planes = np.stack([f(yy, xx), f(yy, xx + 1), f(yy + 1, xx), f(yy + 1, xx + 1)])
+    ref = bu.planes_to_rgb(planes)
+    out = bu.cosite_reference(ref)
+    center = f(yy + 0.5, xx + 0.5)
+    inner = (slice(12, -12), slice(12, -12))
+    assert np.abs(ref[..., 0] - center)[inner].max() > 0.02          # before: R is off-center
+    np.testing.assert_allclose(out[..., 0][inner], center[inner], atol=2e-3)
+    np.testing.assert_allclose(out[..., 2][inner], center[inner], atol=2e-3)
+    np.testing.assert_array_equal(out[..., 1], ref[..., 1])
+    # All-pass: white noise keeps its variance.
+    noise = np.random.default_rng(0).normal(0, 1, (256, 256, 3))
+    assert bu.cosite_reference(noise)[..., 0].std() == pytest.approx(1.0, rel=0.02)
+
+
+def test_truth_noise_scales_as_one_over_the_frames_in_the_truth():
+    """Raw residual noise of the leave-one-out truth = sigma / sqrt(n - 1); the display ceiling
+    rises by 10 log10 of the ratio of frame counts (first order, same pipeline)."""
+    rng = np.random.default_rng(4)
+    sigma, shape = 0.01, (4, 96, 96)
+    args = types.SimpleNamespace(black_level=527.45, saturation=4095.0, tiles=[2, 2])
+    cal = {"black": np.full(4, 527.45), "saturation": 4095.0, "defects": None, "shading": None,
+           "wb_gains": np.ones(3), "A": np.eye(3), "exposure": 1.0, "sharpen": (1.0, 0.6)}
+    crop = (slice(None), slice(None), slice(None))
+    out = {}
+    for n in (7, 15):
+        frames = [0.3 + rng.normal(0, sigma, shape) for _ in range(n)]
+        avg = {"mean_even": np.mean(frames[0::2], axis=0), "mean_odd": np.mean(frames[1::2], axis=0),
+               "n_even": len(frames[0::2]), "n_odd": len(frames[1::2])}
+        out[n] = project2.truth_noise(avg, crop, frames[0], cal, args, 4)
+        span = args.saturation - args.black_level
+        assert out[n]["raw_dn"] == pytest.approx(sigma * span / np.sqrt(n - 1), rel=0.06)
+    assert out[15]["ceiling_db"] - out[7]["ceiling_db"] == pytest.approx(10 * np.log10(14 / 6), abs=0.3)
+

@@ -264,6 +264,10 @@ def test_part_a_end_to_end_on_a_synthetic_sample(tmp_path, monkeypatch):
     table = pd.read_csv(out / "partA" / "partA_ablation.csv")
     assert len(table) == 1 + len(isp.ABLATIONS)
     assert table.loc[table.change.str.startswith("removed (DN"), "cost_db"].iloc[0] == table.cost_db.max()
+    # R2: told the clean input's real noise, NLM barely touches it; R4: the truth's own noise
+    # sets a ceiling above every row.
+    assert table.loc[0, "clean_input_psnr_db"] > 45
+    assert (table.truth_ceiling_db > table.psnr_db).all() and table.truth_noise_dn.iloc[0] > 0
     for name in ("partA_ablation.txt", "partA_ablation_crops.png", "partA_noise_model.png"):
         assert (out / "partA" / name).exists()
     written = json.loads((out / "results2.json").read_text())

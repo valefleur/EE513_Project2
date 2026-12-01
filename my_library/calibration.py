@@ -63,24 +63,31 @@ def dark_frame_statistics(paths):
     ----------
     paths : list of raw files, one ISO and exposure (lens-capped).
 
+    Also records each frame's spatial mean per channel, frame_means[k, c]: the black level's
+    uncertainty comes from how those vary between frames (black_and_read_noise).
+
     Returns
     -------
-    dict with mean, var (float32, (4, h, w), RGGB planes), n, iso, exposure_s.
+    dict with mean, var (float32, (4, h, w), RGGB planes), frame_means (float64, (N, 4)), n,
+    iso, exposure_s.
     """
     s = s2 = None
+    frame_means = []
     for p in paths:
         planes = bu.load_rggb_planes_dn(p)[0].astype(np.float64)
         if s is None:
             s, s2 = np.zeros_like(planes), np.zeros_like(planes)
         s += planes
         s2 += planes ** 2
+        frame_means.append(planes.mean(axis=(1, 2)))
     n = len(paths)
     if n < 2:
         raise ValueError("need at least two dark frames")
     mean = s / n
     var = (s2 - n * mean ** 2) / (n - 1)
     md = meta.raw_metadata(paths[0])
-    return {"mean": mean.astype(np.float32), "var": np.maximum(var, 0).astype(np.float32), "n": n,
+    return {"mean": mean.astype(np.float32), "var": np.maximum(var, 0).astype(np.float32),
+            "frame_means": np.asarray(frame_means), "n": n,
             "iso": int(md.iso), "exposure_s": float(md.exposure_s)}
 
 
@@ -128,9 +135,15 @@ def hot_pixels(stats, k=HOT_SIGMA, visible=HOT_VISIBLE):
 def black_and_read_noise(stats, defects=None):
     """Black level, read noise and dark fixed-pattern noise per channel, defects excluded.
 
-    black_dn   median over pixels of the per-pixel dark mean (dark current at 1/10 s is
-               negligible next to 0.1 DN; Project 1 measured it)
-    black_se   standard error of that median, 1.2533 * s / sqrt(n_pixels)
+    black_dn   MEAN over pixels of the per-pixel dark mean (dark current at 1/10 s is
+               negligible next to 0.1 DN; Project 1 measured it). Not the median: integer DN
+               averaged over N frames lie on a 1/N DN grid, so a median lands on that grid
+               (527.417 / 527.500 / 527.583 for N = 12) and channel differences of one step
+               are quantization, not measurement. Defects are excluded, so the mean is safe.
+    black_se   standard error from the frames, sd_k(frame mean_k) / sqrt(N) (review R5). The
+               pixels of one frame share any frame-wide offset, so they are not ~10^6
+               independent samples; the frames are the independent repeats. A formula over
+               pixels (1.2533 s / sqrt(n_pixels)) gave 0.0008 DN, far below the 1/N grid.
     read_dn    sqrt(mean over pixels of the temporal variance): the rms read noise of ONE frame
     fpn_dn     robust spread of the per-pixel means with the temporal part removed:
                sqrt(max(s^2 - read^2 / N, 0))
@@ -147,8 +160,10 @@ def black_and_read_noise(stats, defects=None):
     for c, name in enumerate(bu.RGGB_PLANES):
         m, v = stats["mean"][c][ok[c]], stats["var"][c][ok[c]]
         s, read = robust_sd(m), float(np.sqrt(v.mean()))
-        rows.append({"iso": stats["iso"], "channel": name, "black_dn": float(np.median(m)),
-                     "black_se_dn": 1.2533 * s / np.sqrt(m.size), "read_dn": read,
+        fm = stats["frame_means"][:, c] if "frame_means" in stats else None
+        black_se = float(np.std(fm, ddof=1) / np.sqrt(len(fm))) if fm is not None else float("nan")
+        rows.append({"iso": stats["iso"], "channel": name, "black_dn": float(np.mean(m)),
+                     "black_se_dn": black_se, "read_dn": read,
                      "fpn_dn": float(np.sqrt(max(s ** 2 - read ** 2 / stats["n"], 0.0))),
                      "n_frames": stats["n"], "exposure_s": stats["exposure_s"]})
     return pd.DataFrame(rows)

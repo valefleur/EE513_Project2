@@ -86,6 +86,7 @@ STILL_LIFE_BURSTS = PROJECT2_IMAGES / "Still-Life/stable"
 DEMOSAIC_BURST_DIR = STILL_LIFE_BURSTS / "set3_ISO2000"
 PSNR_PEAK = 1.0          # linear light normalized so black = 0 and saturation = 1
 DEMOSAIC_MARGIN = 4      # px excluded on every side: twice the 2-px reach of the 5x5 MHC kernels (HW5)
+COSITE_MARGIN = 16       # px, for the Fourier-shifted (co-sited) reference: its edge ringing reaches further
 CROP_SIZE = 96           # px, the magnified crop figure
 
 # ---- Calibration and Part A ----
@@ -309,10 +310,18 @@ def run_part0(args):
     frame_table.to_csv(frame_csv, index=False)
 
     tiles = tuple(args.tiles)
+    # Review R3: does the 2x2 reference's half-pixel offset between R and B decide the ranking?
+    # Two variants of the averaged reference: R and B moved to the block center (Fourier shift,
+    # noise variance unchanged), and 2x2 box means (offset halved relative to the pixel, noise
+    # halved, aliasing reduced). Neither is reported in results2.json.
+    cosited, boxed = bu.cosite_reference(reference), dm.box_downsample(reference, 2)
     scores = {"averaged": score_demosaicers(reference, DEMOSAIC_MARGIN, tiles),
+              "averaged, R/B co-sited": score_demosaicers(cosited, COSITE_MARGIN, tiles),
+              "averaged, 2x2 box": score_demosaicers(boxed, DEMOSAIC_MARGIN, tiles),
               "single frame": score_demosaicers(single, DEMOSAIC_MARGIN, tiles)}
     kernels = {"Bilinear": dm.bilinear_full_kernels(), "Malvar-He-Cutler": dm.mhc_full_kernels()}
-    sigmas = {"averaged": sigma_avg, "single frame": sigma_single}
+    sigmas = {"averaged": sigma_avg, "averaged, R/B co-sited": sigma_avg, "averaged, 2x2 box": sigma_avg / 2,
+              "single frame": sigma_single}
 
     # One DataFrame holds every number of the deliverable; the console table, the LaTeX table and
     # the CSV are all views of it.
@@ -349,7 +358,7 @@ def run_part0(args):
             col.append(val)
         if diff:
             rows.append(None)
-    report.table(["reference", "method", "PSNR [dB]", "SSIM", "noise share of MSE"], rows[:-1], left=(0, 1))
+    report.table(["reference", "method", "PSNR [dB]", "SSIM", "noise share"], rows[:-1], left=(0, 1))
     report.say("noise share = noise-only MSE predicted from the method's kernels and the reference's "
                "measured noise (dm.expected_noise_mse) / measured MSE. Near 0%: the score measures "
                "interpolation error. Large: it measures noise.", indent=4)
@@ -359,7 +368,10 @@ def run_part0(args):
                       caption=f"Demosaicing scored against the 2 $\\times$ 2 quarter-resolution reference "
                               f"({reference.shape[1]} $\\times$ {reference.shape[0]}, {data}), re-mosaicked, built "
                               f"either from the mean of {n} aligned frames (ISO {', '.join(map(str, isos))}) "
-                              f"or from frame 0 alone. Linear light, peak 1, all three channels, "
+                              f"or from frame 0 alone. Two variants of the averaged reference test whether its "
+                              f"half-pixel offset between R and B decides the ranking: R and B Fourier-shifted to "
+                              f"the block center (co-sited, {COSITE_MARGIN}-px margin), and 2 $\\times$ 2 box "
+                              f"means. Linear light, peak 1, all three channels, "
                               f"{DEMOSAIC_MARGIN}-px margin; MHC output not clipped. Uncertainties are "
                               f"the standard error over {tiles[0]} $\\times$ {tiles[1]} tiles (how much the "
                               f"number depends on scene content); the MHC $-$ bilinear difference is paired "
@@ -476,16 +488,17 @@ def run_calibration(args):
     if noise_rows:
         pd.concat(noise_rows, ignore_index=True).to_csv(cal.CAL_DIR / "noise_model.csv", index=False)
     if not dark.empty:
-        rows = [[f"{r.iso}", r.channel, f"{r.black_dn:.2f} ± {r.black_se_dn:.2f}", f"{r.read_dn:.2f}", f"{r.fpn_dn:.2f}"]
+        rows = [[f"{r.iso}", r.channel, f"{r.black_dn:.3f} ± {r.black_se_dn:.3f}", f"{r.read_dn:.2f}", f"{r.fpn_dn:.2f}"]
                 for r in dark.itertuples()]
         report.table(["ISO", "channel", "black [DN]", "read noise [DN]", "dark FPN [DN]"], rows, left=(1,))
         latex = out_dir / "partA_dark_frames.txt"
         lf.generate_table([[str(r.iso) for r in dark.itertuples()], list(dark.channel),
-                           [lf.latex_pm(r.black_dn, r.black_se_dn, 2) for r in dark.itertuples()],
+                           [lf.latex_pm(r.black_dn, r.black_se_dn, 3) for r in dark.itertuples()],
                            [f"{v:.2f}" for v in dark.read_dn], [f"{v:.2f}" for v in dark.fpn_dn]],
                           ["ISO", "Channel", "Black level (DN)", "Read noise (DN)", "Dark FPN (DN)"],
                           caption="Dark frames (lens capped, 1/10 s, current Lightroom profile): black level as the "
-                                  "median of per-pixel means with its standard error, read noise as the rms temporal "
+                                  "mean of per-pixel means, its standard error from the spread of the frame means "
+                                  "(sd / sqrt(N)), read noise as the rms temporal "
                                   "sd of one frame, fixed-pattern noise as the spread of per-pixel means with the "
                                   "temporal part removed. Defective pixels excluded.",
                           output_path=str(latex), VERBOSE=False, align="llrrr", label="tab:partA_dark")
@@ -637,6 +650,39 @@ def short_change(text, width=30):
     return text if len(text) <= width else text[:width - 3].rstrip(" ,(") + "..."
 
 
+def truth_noise(avg, crop, first_lin, still_life_cal, args, margin):
+    """Residual noise of the Part A truth, raw and after the pipeline, from a half split (review R4).
+
+    The truth is the leave-one-out mean of n - 1 frames. Its two halves: the even frames
+    without frame 0 (n_a = n_even - 1) and the odd frames (n_b = n_odd), independent of each
+    other. With per-frame noise variance s^2, their difference has variance
+    s^2 (1/n_a + 1/n_b) and the truth s^2 / (n_a + n_b), so
+        var(truth) = var(half a - half b) / ((n_a + n_b)(1/n_a + 1/n_b))      (as half_split_sigma)
+    Raw: bu.half_split_sigma on the planes, in DN. Display: each half through the truth pipeline
+    (no denoising, the same exposure), MSE between them scaled the same way; the PSNR ceiling
+    is 10 log10(1 / var(truth)), the best any row can score against this truth. First order:
+    the pipeline is nonlinear (tone curve, clipping), so the two halves' noise does not add
+    exactly. Uncertainty: the tile standard error of the halves' PSNR.
+
+    Returns
+    -------
+    dict with raw_dn, display_rms, ceiling_db, ceiling_sd_db, n_a, n_b.
+    """
+    n_a, n_b = avg["n_even"] - 1, avg["n_odd"]
+    if n_a < 1:
+        raise ValueError("need at least three frames to split the leave-one-out truth in two")
+    half_a = (avg["n_even"] * avg["mean_even"][crop] - first_lin) / n_a
+    half_b = avg["mean_odd"][crop]
+    scale = (n_a + n_b) * (1 / n_a + 1 / n_b)
+    raw, _ = bu.half_split_sigma(half_a, half_b, n_a, n_b)
+    order = isp.without(isp.BASELINE, "denoise")
+    t_a = isp.run_pipeline(to_dn(half_a, args.black_level, args.saturation), still_life_cal, order)[0]
+    t_b = isp.run_pipeline(to_dn(half_b, args.black_level, args.saturation), still_life_cal, order)[0]
+    p = mt.psnr_with_uncertainty(t_a, t_b, 1.0, margin, tuple(args.tiles))
+    return {"raw_dn": raw * (args.saturation - args.black_level), "display_rms": float(np.sqrt(p["mse"] / scale)),
+            "ceiling_db": p["psnr"] + 10 * np.log10(scale), "ceiling_sd_db": p["sd"], "n_a": n_a, "n_b": n_b}
+
+
 def to_dn(planes_linear, black_level, saturation):
     """Inverse of the linear conversion Part 0 used (one black level): DN = black + x (sat - black)."""
     return black_level + np.asarray(planes_linear, np.float64) * (saturation - black_level)
@@ -717,7 +763,12 @@ def run_part_a(args):
     m = ABLATION_MARGIN
     base_p = mt.psnr_with_uncertainty(base, truth, 1.0, m, tuple(args.tiles))
     base_s = mt.ssim_with_uncertainty(base, truth, 1.0, m, tuple(args.tiles))
-    clean = lambda order, method="mhc": dm.psnr(isp.run_pipeline(truth_dn, still_life_cal, order, method)[0], truth, 1.0, m)
+    # Clean input (review R2): the leave-one-out mean has 1/(n - 1) of one frame's noise, so
+    # the denoiser is told so; with the single-frame model it would over-smooth a clean image.
+    a_fit, b_fit = still_life_cal["noise"]
+    clean_cal = {**still_life_cal, "noise": (a_fit / (n - 1), b_fit / (n - 1))}
+    clean = lambda order, method="mhc": dm.psnr(isp.run_pipeline(truth_dn, clean_cal, order, method)[0], truth, 1.0, m)
+    tn = truth_noise(avg, crop, first_lin, still_life_cal, args, m)
     records = [{"stage": "correct pipeline", "change": "none (baseline)", "psnr_db": base_p["psnr"],
                 "psnr_sd_db": base_p["sd"], "ssim": base_s["ssim"], "ssim_sd": base_s["sd"],
                 "cost_db": 0.0, "cost_sd_db": 0.0, "clean_input_psnr_db": clean(isp.BASELINE)}]
@@ -731,7 +782,9 @@ def run_part_a(args):
                         "ssim": s["ssim"], "ssim_sd": s["sd"], "cost_db": cost, "cost_sd_db": cost_sd,
                         "clean_input_psnr_db": clean(order, method)})
         images[f"{stage}: {change}"] = img
-    table = pd.DataFrame(records).assign(data=args.data, iso=iso, frames=n, exposure=still_life_cal["exposure"])
+    table = pd.DataFrame(records).assign(data=args.data, iso=iso, frames=n, exposure=still_life_cal["exposure"],
+                                         truth_noise_dn=tn["raw_dn"], truth_noise_display=tn["display_rms"],
+                                         truth_ceiling_db=tn["ceiling_db"], truth_ceiling_sd_db=tn["ceiling_sd_db"])
     table.to_csv(out_dir / "partA_ablation.csv", index=False)
 
     report.banner("DELIVERABLE", "A", f"stage ablation: PSNR cost against the burst truth ({data})")
@@ -747,6 +800,11 @@ def run_part_a(args):
                "is the correct pipeline's own output, so changes to demosaicing and white balance are "
                "partly scored for differing from MHC / balance-first; Part 0 is the unbiased "
                "demosaicing comparison.", indent=4)
+    report.key_values([
+        ("truth's residual noise, raw", f"{tn['raw_dn']:.2f}", f"DN per pixel (mean of {n - 1} frames, half split)"),
+        ("truth's residual noise, display", f"{tn['display_rms']:.4f}", "rms, display sRGB (0-1)"),
+        ("PSNR ceiling set by the truth", report.pm(tn["ceiling_db"], tn["ceiling_sd_db"], 2),
+         "dB: no row can score above this (first order)")])
     abl = table.iloc[1:]
     lec7 = abl[abl.change.str.startswith("removed (DN")].iloc[0]
     mhc = abl[abl.stage == "demosaicing"].iloc[0]
@@ -762,7 +820,8 @@ def run_part_a(args):
                       ["Stage", "Change", "PSNR (dB)", "SSIM", "Cost (dB)", "Clean input (dB)"],
                       caption=f"Stage ablation on the still-life burst (ISO {iso}, {data}). Truth: the correct "
                               f"pipeline without denoising on the mean of {n - 1} aligned frames; test: one other "
-                              f"frame. Display sRGB, {m}-px margin, uncertainties the standard error over "
+                              f"frame. The truth's own noise ({tn['raw_dn']:.2f} DN raw, half split) caps any "
+                              f"PSNR at {lf.latex_pm(tn['ceiling_db'], tn['ceiling_sd_db'], 2)} dB. Display sRGB, {m}-px margin, uncertainties the standard error over "
                               f"{args.tiles[0]} $\\times$ {args.tiles[1]} tiles; costs paired by tile, positive "
                               f"when the correct pipeline is better. Clean input: the same pipeline on the "
                               f"noise-free mean, which separates a change's effect on the image from its "

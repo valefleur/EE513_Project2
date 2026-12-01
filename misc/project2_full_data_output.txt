@@ -1,6 +1,32 @@
 data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
 output: output/project2; results: results2.json
 
+=================== calibration (full data) ===================
+  [Calibration] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+
+  CALIBRATION A -- dark frames, flat fields and photon transfer (current Lightroom profile)
+  =========================================================================================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project2/Dark_Frames/ISO2000: 12 frames, ISO 2000: 151 hot, 0 stuck (corrected); 5509 warm (recorded, not corrected)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project2/Dark_Frames/ISO64: 12 frames, ISO 64: 0 hot, 0 stuck (corrected); 812 warm (recorded, not corrected)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project3/linearity: 52 files, 8 well-exposed flats -> shading; 0 dead and 0 bright pixels
+    corner / center: R 0.21, G1 0.21, G2 0.21, B 0.22
+    photon transfer (ISO 200, 16 pairs): K = 0.7897 ± 0.0032 DN/e-, read noise = 2.86 ± 0.02 e-  (Project 1 at ISO 64: 0.2532 DN/e-, 7.24 e-)
+     ISO  channel       black [DN]  read noise [DN]  dark FPN [DN]
+    ----  -------  ---------------  ---------------  -------------
+    2000  R        527.597 ± 0.014             3.88           0.52
+    2000  G1       527.499 ± 0.007             3.46           0.49
+    2000  G2       527.500 ± 0.007             3.45           0.49
+    2000  B        527.451 ± 0.006             3.67           0.34
+      64  R        527.432 ± 0.003             1.95           0.00
+      64  G1       527.502 ± 0.003             1.81           0.00
+      64  G2       527.502 ± 0.003             1.81           0.00
+      64  B        527.405 ± 0.003             1.81           0.00
+    LaTeX: output/project2/calibration/partA_dark_frames.txt
+  wrote calibration/: dark_frames.csv, defect_pixels.csv (6472 rows), noise_model.csv, shading_rggb.npy/.json
+
 =================== noise_iso (full data) ===================
   [Noise vs. ISO] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the
       repository)

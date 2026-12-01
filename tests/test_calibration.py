@@ -47,6 +47,28 @@ def test_dark_frames_give_black_level_read_noise_and_exactly_the_hot_pixels(monk
     np.testing.assert_allclose(table["fpn_dn"], 0.8, rtol=0.15)
 
 
+def test_black_level_is_off_the_1_over_n_grid_and_its_se_comes_from_the_frames(monkeypatch):
+    # Integer DN, true black 527.37, a frame-wide offset of sd 0.2 DN per frame (the effect a
+    # per-pixel formula misses): mean, not median, and SE = sd(frame means) / sqrt(N).
+    rng = np.random.default_rng(3)
+    n, offset_sd = 12, 0.2
+    frames = [np.round(527.37 + rng.normal(0, offset_sd) + rng.normal(0, 2.0, (4,) + SHAPE)).astype(np.uint16)
+              for _ in range(n)]
+    names = [f"Q{k:02d}.dng" for k in range(n)]
+    lookup = dict(zip(names, frames))
+    monkeypatch.setattr(cal.bu, "load_rggb_planes_dn", lambda p: (lookup[str(p)], "RGGB"))
+    monkeypatch.setattr(cal.meta, "raw_metadata", lambda p: pd.Series(dict(iso=64, exposure_s=0.1)))
+    stats = cal.dark_frame_statistics(names)
+    table = cal.black_and_read_noise(stats).set_index("channel")
+    expected_se = np.sqrt(offset_sd ** 2 + 2.0 ** 2 / np.prod(SHAPE)) / np.sqrt(n)
+    true_mean = np.mean([f.astype(float).mean() for f in frames])      # what the frames hold
+    for c in table.index:
+        assert table.loc[c, "black_se_dn"] == pytest.approx(expected_se, rel=0.6)
+        assert abs(table.loc[c, "black_dn"] - 527.37) < 4 * table.loc[c, "black_se_dn"]
+    assert table["black_dn"].mean() == pytest.approx(true_mean, abs=1e-6)
+    assert not np.allclose(table["black_dn"] * n, np.round(table["black_dn"] * n))   # off the 1/N grid
+
+
 def test_shading_map_recovers_a_known_vignette_and_expands_back():
     yy, xx = np.mgrid[0:SHAPE[0], 0:SHAPE[1]]
     r2 = ((yy - SHAPE[0] / 2) / SHAPE[0]) ** 2 + ((xx - SHAPE[1] / 2) / SHAPE[1]) ** 2

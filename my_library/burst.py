@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import rawpy
+from scipy.ndimage import fourier_shift
 from skimage.registration import phase_cross_correlation
 
 import my_library.demosaic as dm
@@ -624,6 +625,35 @@ def planes_to_rgb(planes):
     """
     p = np.asarray(planes, np.float64)
     return np.stack([p[0], (p[1] + p[2]) / 2, p[3]], axis=-1)
+
+
+def cosite_reference(rgb, pad=32):
+    """The 2x2 reference with R and B moved to the block center, where G already sits (review R3).
+
+    In the 2x2 construction R comes from the block's top-left site and B from its bottom-right,
+    while G is the mean of the other two, centered. In reference pixels (one per block) R sits
+    at (-1/4, -1/4) and B at (+1/4, +1/4) from the center, so the channels are half a pixel
+    apart and every edge carries a color-difference step: what MHC's correction assumes away.
+    Here R is resampled at +1/4 and B at -1/4 with a Fourier shift (exact for band-limited
+    content, and all-pass, so white noise keeps its variance). Edges are reflect-padded by
+    `pad` first to limit wrap-around ringing. G's two-tap diagonal blur is left as it is.
+
+    Parameters
+    ----------
+    rgb : float array (H, W, 3), the 2x2 reference (planes_to_rgb).
+    pad : int, reflect padding in pixels.
+
+    Returns
+    -------
+    float64 array (H, W, 3).
+    """
+    x = np.asarray(rgb, np.float64)
+    out = x.copy()
+    for c, s in ((0, -0.25), (2, 0.25)):     # value at i + 1/4 for R: content moves by -1/4
+        p = np.pad(x[..., c], pad, mode="reflect")
+        shifted = np.fft.ifft2(fourier_shift(np.fft.fft2(p), (s, s))).real
+        out[..., c] = shifted[pad:-pad, pad:-pad]
+    return out
 
 
 def mosaic_to_rggb_planes(mosaic_dn, pattern, black_level, saturation):
