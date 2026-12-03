@@ -198,3 +198,65 @@ def vendor_noise(path, span):
     if hit is not None:
         out["baseline_ev"] = float(hit[0][0])
     return out
+
+
+def analog_iso(iso, baseline_ev):
+    """The ISO the sensor's analog gain delivers: ISO / 2^BaselineExposure (review R1 finding).
+
+    Above some ISO this camera stops raising its analog gain and records the rest as DNG
+    BaselineExposure, an EV the raw converter adds to the rendered image but never to the DN.
+    The raw noise, and K, then follow ISO / 2^BE, not ISO. A missing tag counts as 0 EV.
+    """
+    return float(iso) / 2.0 ** (baseline_ev or 0.0)
+
+
+def flat_pair_whiteness(paths, black, saturation, crop=512, max_pairs=8, low=0.02, high=0.85):
+    """The whiteness test on flat-field pairs: no scene to cancel and no frame resampled.
+
+    Consecutive files are pairs (Project 1's photon transfer convention). For each pair whose
+    central signal lies in [low, high] of full scale, the central crop x crop plane pixels of
+    both frames are taken; the second frame stands in for the leave-one-out mean with n = 2,
+    so d = A - B carries 2 frames' noise and noise_model_from_burst divides by
+    n / (n - 1) = 2; the fit is binned by the pair mean (see the code comment). Up to max_pairs pairs, spread evenly over exposure, are placed side by
+    side (crop is even, so every block of up to 16 mosaic px stays inside one pair), giving
+    signal levels from every exposure in one fit. On a burst, leftovers of the scene
+    (alignment error, light drift) also grow with block size and can mimic a smoothing
+    filter; on a flat pair they cannot, so here K_k rising with k means filtered raw.
+
+    Parameters
+    ----------
+    paths : raw files sorted by name; consecutive files are pairs.
+    black : 4 per-channel black levels (R, G1, G2, B), DN. saturation : DN.
+
+    Returns
+    -------
+    dict: noise_whiteness's result plus iso, n_pairs, signals (central mean of each pair used).
+    """
+    b = np.broadcast_to(np.asarray(black, float).reshape(-1), (4,)).reshape(4, 1, 1)
+    load = lambda p: (bu.load_rggb_planes_dn(p)[0].astype(np.float32) - b) / (saturation - b)
+    candidates = []
+    for p1, p2 in zip(paths[0::2], paths[1::2]):
+        a = load(p1)
+        r0, c0 = (a.shape[1] - crop) // 2, (a.shape[2] - crop) // 2
+        a = a[:, r0:r0 + crop, c0:c0 + crop]
+        m = float(a.mean())
+        if low <= m <= high and np.mean(a >= 0.999) < 1e-3:
+            candidates.append((m, p1, p2, (r0, c0)))
+    if not candidates:
+        raise ValueError(f"no flat-field pair between {low:.0%} and {high:.0%} of full scale")
+    candidates.sort(key=lambda c: c[0])
+    pick = sorted({int(i) for i in np.linspace(0, len(candidates) - 1, min(max_pairs, len(candidates)))})
+    A, B, signals = [], [], []
+    for m, p1, p2, (r0, c0) in (candidates[i] for i in pick):
+        A.append(load(p1)[:, r0:r0 + crop, c0:c0 + crop])
+        B.append(load(p2)[:, r0:r0 + crop, c0:c0 + crop])
+        signals.append(m)
+    A, B = np.concatenate(A, axis=2).astype(np.float64), np.concatenate(B, axis=2).astype(np.float64)
+    # Bin by the pair mean, not by B: given B, A - B has only A's variance, so binning by a
+    # noisy B would halve the measured variance in narrow bins. (A + B)/2 and A - B are
+    # uncorrelated for equal variances, so "single" = mean + (A - B) keeps d = A - B, var 2 s^2.
+    A = A / frame_gains(A, B)[:, None, None]              # exposure drift between A and B first
+    mean = 0.5 * (A + B)
+    w = noise_whiteness(mean + (A - B), mean, 2, saturation - float(np.mean(black)))
+    w.update({"iso": int(meta.raw_metadata(paths[0]).iso), "n_pairs": len(A), "signals": signals})
+    return w

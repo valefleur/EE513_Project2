@@ -6,16 +6,7 @@ output: output/project2/sample; results: output/project2/sample/results2.json
   calibration reads images/; with --data sample the committed calibration/ is used as is
 
 Wrote 0 entries to output/project2/sample/results2.json
-output/project2/sample/results2.json: 9 of 60 entries complete (15%), 51 still open:
-  ablation_stage_1_name: not measured yet
-  ablation_stage_1_change: not measured yet
-  ablation_stage_1_psnr_cost_db: not measured yet
-  ablation_stage_2_name: not measured yet
-  ablation_stage_2_change: not measured yet
-  ablation_stage_2_psnr_cost_db: not measured yet
-  ablation_stage_3_name: not measured yet
-  ablation_stage_3_change: not measured yet
-  ablation_stage_3_psnr_cost_db: not measured yet
+output/project2/sample/results2.json: 18 of 60 entries complete (30%), 42 still open:
   denoise_reference: not measured yet
   denoise_ground_truth_frames_averaged: not measured yet
   denoise_reference_residual_noise_dn: not measured yet

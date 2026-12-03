@@ -115,8 +115,8 @@ def synthetic_stack(n=10, seed=5, drift=None):
 
 
 def test_burst_pairs_keep_model_and_scored_frames_apart():
-    """Truth for frame k is exactly the mean of the other frames; the last frame (noise model)
-    is never scored; the model's a is recovered."""
+    """Without raw frames (--no-shift-truth): truth for frame k is exactly the mean of the other
+    frames; the last frame (noise model) is never scored; the model's a is recovered."""
     _, stack = synthetic_stack()
     bp = lrn.burst_pairs(stack, n_test=4)
     assert [p["frame"] for p in bp["pairs"]] == [0, 1, 2, 3]
@@ -277,3 +277,43 @@ def test_offline_lpips_is_tried_once(monkeypatch):
     sl = lrn.lpips_slices(img.shape, (2, 2), 0)
     assert lrn.lpips_tiles(img, img, sl) is None and lrn.lpips_tiles(img, img, sl) is None
     assert len(calls) == 1
+
+
+def test_shifting_the_truth_keeps_the_fit_frame_unwarped_and_k_unbiased():
+    """Review R1. A burst whose frames are really shifted by 0.3 px: resampling the noise-model
+    frame quiets its noise by ((1-f)^2 + f^2)^2 = 0.34 (both axes), so K reads that low; fitting
+    on frame 0 (never resampled) recovers the true a, and the scored frames 1..4 are the frames
+    as loaded."""
+    rng = np.random.default_rng(11)
+    scene = np.stack([texture((200, 200), rng, sigma=3.0)] * 4)          # same structure in every plane, like a scene
+    n, f, a_low = 10, 0.3, 1e-4           # quiet enough for phase correlation to find 0.3 px
+    frames = []
+    for k in range(n):
+        s = 0.0 if k == 0 else f
+        shifted = np.stack([bu.undo_shift(p.astype(np.float32), -s, -s) for p in scene])   # content at +s
+        frames.append(lrn.poisson_gaussian(shifted, a_low, 0.0, rng).astype(np.float32))
+    # The known shifts, as aligned_frames would report them (its estimator is tested elsewhere).
+    raw = np.stack(frames)
+    shifts = np.array([[0.0, 0.0]] + [[f, f]] * (n - 1))
+    stack = np.stack([raw[0]] + [np.stack([bu.undo_shift(p, f, f) for p in fr]) for fr in raw[1:]])
+    e = 4
+    stack, raw = stack[:, :, e:-e, e:-e], raw[:, :, e:-e, e:-e]
+    old = lrn.burst_pairs(stack)
+    new = lrn.burst_pairs(stack, raw=raw, shifts=shifts)
+    factor = ((1 - f) ** 2 + f ** 2) ** 2                                              # 0.336
+    assert old["model"]["a"] == pytest.approx(a_low * factor, rel=0.2)
+    assert new["model"]["a"] == pytest.approx(a_low, rel=0.08)
+    assert new["shift_truth"] and not old["shift_truth"] and new["model_frame"] == 0
+    assert [p["frame"] for p in new["pairs"]] == [1, 2, 3, 4]
+    np.testing.assert_allclose(new["pairs"][0]["noisy"] * new["pairs"][0]["gain"][:, None, None],
+                               raw[1], rtol=1e-5)                                          # frame as loaded
+    with pytest.raises(ValueError):
+        lrn.burst_pairs(stack, raw=raw)
+
+
+def test_aligned_frames_keep_raw_returns_the_frames_as_loaded():
+    _, stack = synthetic_stack(n=3)
+    aligned, shifts, raw = bu.aligned_frames(list(stack), keep_raw=True)
+    np.testing.assert_array_equal(raw, stack)
+    np.testing.assert_array_equal(aligned[0], stack[0])
+    assert shifts.shape == (3, 2)

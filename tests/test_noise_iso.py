@@ -3,6 +3,7 @@ against analytic results for white and for spatially filtered Poisson-Gaussian b
 DNG tag reader and the sample run of `project2.py --noise-iso`.
 Run with:  uv run pytest tests/test_noise_iso.py -q
 """
+import types
 import numpy as np
 import pytest
 import tifffile
@@ -114,3 +115,56 @@ def test_noise_iso_runs_on_the_committed_sample(tmp_path):
     out = tmp_path / "noise_iso"
     assert (out / "noise_iso.csv").exists() and (out / "noise_iso.txt").exists()
     assert (out / "noise_iso_K_vs_iso.png").exists()
+
+
+def test_shift_to_frame_inverts_undo_shift():
+    rng = np.random.default_rng(2)
+    img = gaussian_filter_2d(rng.uniform(0, 1, (3, 64, 64)))
+    back = bu.shift_to_frame(np.stack([bu.undo_shift(p, 0.4, -0.3) for p in img]), 0.4, -0.3)
+    np.testing.assert_allclose(back[:, 4:-4, 4:-4], img[:, 4:-4, 4:-4], atol=5e-3)
+
+
+def gaussian_filter_2d(x, sigma=3.0):
+    from scipy.ndimage import gaussian_filter
+    return np.stack([gaussian_filter(p, sigma) for p in x]).astype(np.float32)
+
+
+def test_analog_iso_is_iso_over_two_to_the_baseline_exposure():
+    assert nx.analog_iso(2000, 2.21) == pytest.approx(432.2, abs=0.2)
+    assert nx.analog_iso(200, None) == 200
+
+
+def test_flat_pair_whiteness_white_and_filtered(tmp_path, monkeypatch):
+    """Flat pairs at several exposures: white noise gives the true K at every block size and no
+    correlation; binomial-filtered noise gives K_1 = sum(h^2) K, recovered by large blocks."""
+    rng = np.random.default_rng(8)
+    files = {}
+    for kernel, tag in ((None, "w"), (BINOMIAL, "f")):
+        for j, level in enumerate((0.1, 0.25, 0.45, 0.7)):
+            for half in (0, 1):
+                x = np.full((512, 512), level) * (1 + 0.2 * np.linspace(-1, 1, 512))[None, :]
+                fr = rng.poisson(x * SPAN / K_TRUE) * K_TRUE / SPAN + rng.normal(0, READ_DN / SPAN, x.shape)
+                if kernel is not None:
+                    fr = correlate(fr, kernel, mode="reflect")
+                files[f"{tag}{j}{half}.dng"] = (bu.rggb_planes(fr * SPAN + 527.45)).astype(np.float32)
+    monkeypatch.setattr(nx.bu, "load_rggb_planes_dn", lambda p: (files[str(p)], "RGGB"))
+    monkeypatch.setattr(nx.meta, "raw_metadata", lambda p: types.SimpleNamespace(iso=200))
+    sat = 527.45 + SPAN
+    white = nx.flat_pair_whiteness(sorted(k for k in files if k[0] == "w"), np.full(4, 527.45), sat, crop=256)
+    assert white["n_pairs"] == 4 and white["iso"] == 200
+    for r in white["blocks"].itertuples():
+        assert r.K == pytest.approx(K_TRUE, rel=0.08), f"k = {r.k}"
+    for lag, (rho, se, _) in white["rho"].items():
+        assert abs(rho) < 4 * se, lag
+    filt = nx.flat_pair_whiteness(sorted(k for k in files if k[0] == "f"), np.full(4, 527.45), sat, crop=256)
+    t = filt["blocks"].set_index("k")
+    assert t.loc[1, "K"] == pytest.approx(K_TRUE * np.sum(BINOMIAL ** 2), rel=0.1)
+    assert t.loc[16, "K"] == pytest.approx(K_TRUE * filtered_block_factor(BINOMIAL, 16), rel=0.1)
+
+
+def test_resampled_noise_factor_matches_white_noise_through_two_warps():
+    rng = np.random.default_rng(5)
+    x = rng.normal(0, 1, (400, 400)).astype(np.float32)
+    for a, b in (((0.3, 0.0), (0.0, 0.0)), ((0.3, -0.2), (0.45, 0.1)), ((1.0, 2.0), (0.0, 0.0))):
+        y = bu.shift_to_frame(np.stack([bu.undo_shift(x, *a)]), *b)[0][8:-8, 8:-8]
+        assert y.var() == pytest.approx(bu.resampled_noise_factor(a, b), rel=0.03), (a, b)

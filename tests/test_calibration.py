@@ -138,6 +138,61 @@ def test_noise_model_from_burst_recovers_a_and_b():
     assert fit["b"] == pytest.approx(b, rel=0.15)
 
 
+def test_read_noise_se_comes_from_frame_to_frame_spread(monkeypatch):
+    """Read noise that alternates 3.0 / 3.3 DN between frames: read^2 is the mean of the two
+    variances and SE(read) = sd_k(sigma_k^2) / sqrt(N) / (2 read) (analytic, 0.045 DN); steady
+    noise gives a far smaller SE."""
+    rng = np.random.default_rng(9)
+    n = 12
+    sig = np.array([3.0, 3.3] * (n // 2))
+    frames = [np.round(527.5 + rng.normal(0, s, (4,) + SHAPE)).astype(np.uint16) for s in sig]
+    names = [f"V{k:02d}.dng" for k in range(n)]
+    lookup = dict(zip(names, frames))
+    monkeypatch.setattr(cal.bu, "load_rggb_planes_dn", lambda p: (lookup[str(p)], "RGGB"))
+    monkeypatch.setattr(cal.meta, "raw_metadata", lambda p: pd.Series(dict(iso=200, exposure_s=0.1)))
+    table = cal.black_and_read_noise(cal.dark_frame_statistics(names))
+    read = np.sqrt(np.mean(sig ** 2) + 1 / 12)                       # + rounding to integer DN
+    expected_se = np.std(sig ** 2, ddof=1) / np.sqrt(n) / (2 * read)
+    np.testing.assert_allclose(table.read_dn, read, rtol=0.02)
+    np.testing.assert_allclose(table.read_se_dn, expected_se, rtol=0.3)
+    steady = cal.black_and_read_noise(cal.dark_frame_statistics(fake_dark_series(monkeypatch)))
+    assert (steady.read_se_dn < 0.2 * expected_se).all()
+
+
+def test_read_noise_floor_uses_only_the_same_iso():
+    dark = pd.DataFrame({"iso": [200] * 4 + [2000] * 4, "channel": list(bu.RGGB_PLANES) * 2,
+                         "read_dn": [2.0, 2.2, 2.2, 2.4, 3.6, 3.5, 3.5, 3.9], "read_se_dn": [0.01] * 8,
+                         "n_frames": 12})
+    span = 3567.55
+    f = cal.read_noise_floor({"dark": dark}, 200, span)
+    rms = np.sqrt(np.mean(np.array([2.0, 2.2, 2.2, 2.4]) ** 2))
+    assert f["read_dn"] == pytest.approx(rms) and f["b"] == pytest.approx(rms ** 2 / span ** 2)
+    assert f["b_sd"] == pytest.approx(2 * rms * (np.sqrt(np.sum((np.array([2.0, 2.2, 2.2, 2.4]) * 0.01) ** 2)) / (4 * rms)) / span ** 2)
+    assert cal.read_noise_floor({"dark": dark}, 1000, span) is None      # no nearest-ISO substitute
+    assert cal.read_noise_floor({}, 200, span) is None
+
+
+def test_fixing_b_from_dark_frames_recovers_a_where_a_free_fit_cannot_resolve_b():
+    """A lit scene (signal 0.2-0.85) and a small read noise: the free intercept is unresolved
+    (its error exceeds it), while fixing b at the true value recovers a within 2%, and a b_sd
+    widens a's error by (sum w^2 x / sum w^2 x^2) b_sd, as the formula says."""
+    rng = np.random.default_rng(4)
+    a, b, n = 2.0e-4, 3e-7, 20
+    scene = rng.uniform(0.2, 0.85, (4, 150, 150))
+    frames = rng.poisson(scene / a, size=(n,) + scene.shape) * a + rng.normal(0, np.sqrt(b), (n,) + scene.shape)
+    loo = (frames.sum(0) - frames[0]) / (n - 1)
+    free = bu.noise_model_from_burst(frames[0], loo, n)
+    assert free["b_sd"] > b and not free["b_fixed"]
+    fixed = bu.noise_model_from_burst(frames[0], loo, n, b_fixed=b)
+    assert fixed["a"] == pytest.approx(a, rel=0.02) and fixed["b"] == b and fixed["b_fixed"]
+    wide = bu.noise_model_from_burst(frames[0], loo, n, b_fixed=b, b_sd=1e-6)
+    tb = wide["table"]
+    w2 = tb["count"] / tb["variance"] ** 2
+    lever = np.sum(w2 * tb["signal"]) / np.sum(w2 * tb["signal"] ** 2)
+    assert wide["a_sd"] ** 2 == pytest.approx(fixed["a_sd"] ** 2 + (lever * 1e-6) ** 2, rel=1e-6)
+    assert wide["cov_ab"] == pytest.approx(-lever * 1e-12)
+
+
 # ---------------------------------------------------------------------------
 # Regression: per-channel black level in the flat-field step (crashed on real data)
 # ---------------------------------------------------------------------------

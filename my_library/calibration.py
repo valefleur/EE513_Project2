@@ -64,12 +64,17 @@ def dark_frame_statistics(paths):
     paths : list of raw files, one ISO and exposure (lens-capped).
 
     Also records each frame's spatial mean per channel, frame_means[k, c]: the black level's
-    uncertainty comes from how those vary between frames (black_and_read_noise).
+    uncertainty comes from how those vary between frames (black_and_read_noise). A second pass
+    records each frame's share of the temporal variance per channel,
+        v_k(c) = mean over pixels of (x_k(p) - mean(p))^2,
+    whose average times N / (N - 1) is the read noise squared; their spread between frames
+    gives the read noise's uncertainty. Pixels with a temporal variance above 16 x the channel
+    median (hot and RTS pixels) are left out of v_k, so a few defects can't set the spread.
 
     Returns
     -------
-    dict with mean, var (float32, (4, h, w), RGGB planes), frame_means (float64, (N, 4)), n,
-    iso, exposure_s.
+    dict with mean, var (float32, (4, h, w), RGGB planes), frame_means (float64, (N, 4)),
+    frame_vars (float64, (N, 4)), n, iso, exposure_s.
     """
     s = s2 = None
     frame_means = []
@@ -85,9 +90,14 @@ def dark_frame_statistics(paths):
         raise ValueError("need at least two dark frames")
     mean = s / n
     var = (s2 - n * mean ** 2) / (n - 1)
+    quiet = var <= 16 * np.median(var.reshape(4, -1), axis=1)[:, None, None]
+    frame_vars = []
+    for p in paths:
+        d2 = (bu.load_rggb_planes_dn(p)[0].astype(np.float64) - mean) ** 2
+        frame_vars.append([float(d2[c][quiet[c]].mean()) for c in range(4)])
     md = meta.raw_metadata(paths[0])
     return {"mean": mean.astype(np.float32), "var": np.maximum(var, 0).astype(np.float32),
-            "frame_means": np.asarray(frame_means), "n": n,
+            "frame_means": np.asarray(frame_means), "frame_vars": np.asarray(frame_vars), "n": n,
             "iso": int(md.iso), "exposure_s": float(md.exposure_s)}
 
 
@@ -145,6 +155,10 @@ def black_and_read_noise(stats, defects=None):
                independent samples; the frames are the independent repeats. A formula over
                pixels (1.2533 s / sqrt(n_pixels)) gave 0.0008 DN, far below the 1/N grid.
     read_dn    sqrt(mean over pixels of the temporal variance): the rms read noise of ONE frame
+    read_se    its standard error from the frames: with v_k each frame's share of the variance
+               (dark_frame_statistics), SE(read^2) = sd_k(v_k) / sqrt(N) x N / (N - 1), and
+               SE(read) = SE(read^2) / (2 read). The v_k share the per-pixel mean, so they are
+               slightly correlated; with N = 12 the effect on the SE is a few percent.
     fpn_dn     robust spread of the per-pixel means with the temporal part removed:
                sqrt(max(s^2 - read^2 / N, 0))
 
@@ -160,12 +174,16 @@ def black_and_read_noise(stats, defects=None):
     for c, name in enumerate(bu.RGGB_PLANES):
         m, v = stats["mean"][c][ok[c]], stats["var"][c][ok[c]]
         s, read = robust_sd(m), float(np.sqrt(v.mean()))
+        n = stats["n"]
         fm = stats["frame_means"][:, c] if "frame_means" in stats else None
-        black_se = float(np.std(fm, ddof=1) / np.sqrt(len(fm))) if fm is not None else float("nan")
+        black_se = float(np.std(fm, ddof=1) / np.sqrt(n)) if fm is not None else float("nan")
+        fv = stats["frame_vars"][:, c] if "frame_vars" in stats else None
+        read_se = float(np.std(fv, ddof=1) / np.sqrt(n) * n / (n - 1) / (2 * read)) \
+            if fv is not None and read > 0 else float("nan")
         rows.append({"iso": stats["iso"], "channel": name, "black_dn": float(np.mean(m)),
-                     "black_se_dn": black_se, "read_dn": read,
-                     "fpn_dn": float(np.sqrt(max(s ** 2 - read ** 2 / stats["n"], 0.0))),
-                     "n_frames": stats["n"], "exposure_s": stats["exposure_s"]})
+                     "black_se_dn": black_se, "read_dn": read, "read_se_dn": read_se,
+                     "fpn_dn": float(np.sqrt(max(s ** 2 - read ** 2 / n, 0.0))),
+                     "n_frames": n, "exposure_s": stats["exposure_s"]})
     return pd.DataFrame(rows)
 
 
@@ -412,6 +430,35 @@ def black_levels(cal, iso, default):
     nearest = dark["iso"].iloc[(dark["iso"] - iso).abs().argmin()]
     d = dark[dark["iso"] == nearest].set_index("channel").loc[list(bu.RGGB_PLANES)]
     return d["black_dn"].to_numpy(float), f"dark frames, ISO {nearest}"
+
+
+def read_noise_floor(cal, iso, span):
+    """The noise model's intercept b for an ISO, from the dark frames taken AT that ISO.
+
+    var(x) = a x + b in linear units (x = (DN - black) / span), so the read-noise floor is
+    b = read_DN^2 / span^2 with read_DN the rms over the four channels of the dark frames'
+    temporal sd: read_rms^2 = mean_c(read_c^2). Uncertainty: SE(b) = 2 read_rms SE(read_rms) /
+    span^2, with SE(read_rms) = sqrt(sum_c (read_c SE_c)^2) / (4 read_rms) (first order).
+
+    No nearest-ISO substitute: read noise changes with analog gain (1.85 DN at ISO 64, 3.6 at
+    2000), so a dark series at another ISO would be the wrong number. None when this ISO has no
+    dark frames.
+
+    Returns
+    -------
+    dict with b, b_sd, read_dn, read_se_dn, n_frames, source; or None.
+    """
+    dark = cal.get("dark")
+    if dark is None or dark.empty or "read_dn" not in dark or not (dark["iso"] == iso).any():
+        return None
+    d = dark[dark["iso"] == iso]
+    r = d["read_dn"].to_numpy(float)
+    se = d["read_se_dn"].to_numpy(float) if "read_se_dn" in d else np.full(len(r), np.nan)
+    rms = float(np.sqrt(np.mean(r ** 2)))
+    rms_se = float(np.sqrt(np.sum((r * se) ** 2)) / (len(r) * rms))
+    return {"b": rms ** 2 / span ** 2, "b_sd": 2 * rms * rms_se / span ** 2 if np.isfinite(rms_se) else 0.0,
+            "read_dn": rms, "read_se_dn": rms_se, "n_frames": int(d["n_frames"].iloc[0]),
+            "source": f"dark frames, ISO {iso}"}
 
 
 def local_defects(cal, origin, shape, iso=None):

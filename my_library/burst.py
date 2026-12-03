@@ -811,7 +811,7 @@ def half_split_sigma(mean_a, mean_b, n_a, n_b):
     return s_std / scale, s_mad / scale
 
 
-def noise_model_from_burst(single, loo_mean, n, n_bins=24, max_signal=0.9):
+def noise_model_from_burst(single, loo_mean, n, n_bins=24, max_signal=0.9, b_fixed=None, b_sd=0.0):
     """Fit var(x) = a x + b from one frame and the mean of the OTHER frames of its burst.
 
     Math: d = single - loo_mean, where loo_mean averages the n - 1 other aligned frames, so the
@@ -825,15 +825,29 @@ def noise_model_from_burst(single, loo_mean, n, n_bins=24, max_signal=0.9):
     does not bias it. Linear units, before any gain: a = K / span and b = (K sigma_e / span)^2,
     so K = a span (DN/e-) and the read noise is sqrt(b) span / K electrons.
 
+    Read-noise floor from dark frames (b_fixed). The intercept b is the variance at zero
+    signal, extrapolated from bins that start well above black: on a lit scene b is ~1% of the
+    darkest bin's variance, so a free fit can't resolve it (it comes out negative at some ISOs).
+    Given b from dark frames at the same ISO (calibration.read_noise_floor), only the slope is
+    fitted, through (0, b): with weights w_i = sqrt(count_i) / s_i^2 as above,
+        a = sum w^2 x (y - b) / sum w^2 x^2,
+        var(a) = s_r^2 / sum w^2 x^2 + (sum w^2 x / sum w^2 x^2)^2 b_sd^2,
+    s_r^2 = sum w^2 (y - b - a x)^2 / (m - 1) over the m bins (the scatter, as np.polyfit
+    scales its covariance), the second term carrying b's own uncertainty into a;
+    cov(a, b) = -(sum w^2 x / sum w^2 x^2) b_sd^2.
+
     Parameters
     ----------
     single, loo_mean : arrays of the same shape (e.g. (4, h, w) planes), linear light.
-    n : int, number of frames in the burst (single + the n - 1 in loo_mean).
+    n : int (or float, an effective count), number of frames in the burst (single + the n - 1
+        in loo_mean).
+    b_fixed, b_sd : the read-noise floor in linear units and its standard error, or None to fit
+        b freely.
 
     Returns
     -------
-    dict with a, b, a_sd, b_sd, cov_ab (fit covariance) and table (pandas.DataFrame: signal,
-    variance, count per bin).
+    dict with a, b, a_sd, b_sd, cov_ab (fit covariance), b_fixed (bool) and table
+    (pandas.DataFrame: signal, variance, count per bin).
     """
     s, d = np.asarray(loo_mean, float).ravel(), (np.asarray(single, float) - np.asarray(loo_mean, float)).ravel()
     keep = (s < max_signal) & (s > -0.01)
@@ -849,14 +863,22 @@ def noise_model_from_burst(single, loo_mean, n, n_bins=24, max_signal=0.9):
         rows.append({"signal": float(s[idx == k].mean()),
                      "variance": float((1.4826 * mad) ** 2 * (n - 1) / n), "count": int(dk.size)})
     t = pd.DataFrame(rows)
-    (a, b), cov = np.polyfit(t["signal"], t["variance"], 1,
-                             w=np.sqrt(t["count"]) / np.maximum(t["variance"], 1e-30), cov=True)
+    w2 = t["count"].to_numpy(float) / np.maximum(t["variance"].to_numpy(float), 1e-30) ** 2
+    x, y = t["signal"].to_numpy(float), t["variance"].to_numpy(float)
+    if b_fixed is not None:
+        sxx, sx = np.sum(w2 * x * x), np.sum(w2 * x)
+        a = float(np.sum(w2 * x * (y - b_fixed)) / sxx)
+        s_r2 = float(np.sum(w2 * (y - b_fixed - a * x) ** 2) / max(len(x) - 1, 1))
+        a_var = s_r2 / sxx + (sx / sxx) ** 2 * b_sd ** 2
+        return {"a": a, "b": float(b_fixed), "a_sd": float(np.sqrt(a_var)), "b_sd": float(b_sd),
+                "cov_ab": float(-(sx / sxx) * b_sd ** 2), "b_fixed": True, "table": t}
+    (a, b), cov = np.polyfit(x, y, 1, w=np.sqrt(w2), cov=True)
     return {"a": float(a), "b": float(b), "a_sd": float(np.sqrt(cov[0, 0])), "b_sd": float(np.sqrt(cov[1, 1])),
-            "cov_ab": float(cov[0, 1]),
+            "cov_ab": float(cov[0, 1]), "b_fixed": False,
             "table": t}
 
 
-def aligned_frames(frames, interpolation=cv2.INTER_LINEAR):
+def aligned_frames(frames, interpolation=cv2.INTER_LINEAR, keep_raw=False):
     """Every frame of a burst aligned to frame 0 and kept: what average_burst_planes sums.
 
     Same alignment as average_burst_planes (shift measured on the G1 plane against frame 0 by
@@ -867,14 +889,20 @@ def aligned_frames(frames, interpolation=cv2.INTER_LINEAR):
     Parameters
     ----------
     frames : iterable of float arrays (4, h, w).
+    keep_raw : also return the frames as loaded (unwarped). Every frame but 0 is resampled by
+        undo_shift, which low-passes its noise (variance x ((1-fx)^2 + fx^2)((1-fy)^2 + fy^2));
+        a noise measurement or a denoiser test needs the unwarped frame (review R1).
 
     Returns
     -------
     (stack, shifts) : float32 (N, 4, h, w) aligned frames; (N, 2) shifts (dx, dy), row 0 = (0, 0).
+    With keep_raw: (stack, shifts, raw), raw float32 (N, 4, h, w) unwarped.
     """
-    stack, shifts, ref = [], [], None
+    stack, shifts, raw, ref = [], [], [], None
     for planes in frames:
         planes = np.asarray(planes, np.float32)
+        if keep_raw:
+            raw.append(planes)
         if ref is None:
             ref, dx, dy = planes[1], 0.0, 0.0
             stack.append(planes)
@@ -882,7 +910,54 @@ def aligned_frames(frames, interpolation=cv2.INTER_LINEAR):
             dx, dy, _ = estimate_shift(ref, planes[1])
             stack.append(np.stack([undo_shift(p, dx, dy, interpolation) for p in planes]))
         shifts.append((dx, dy))
+    if keep_raw:
+        return np.stack(stack), np.asarray(shifts, float), np.stack(raw)
     return np.stack(stack), np.asarray(shifts, float)
+
+
+def resampled_noise_factor(shift_a, shift_b=(0.0, 0.0)):
+    """Variance factor of white noise resampled bilinearly by -shift_a, then by +shift_b.
+
+    A bilinear shift with fractional part f is the 2-tap kernel [1 - f, f] per axis; two in a
+    row are the 3-tap convolution of their kernels, and white noise of variance s^2 leaves with
+    s^2 * sum(kernel^2) per axis, the product over the two axes. One shift alone (shift_b = 0)
+    gives ((1 - f)^2 + f^2) per axis: 1 at whole pixels, 0.5 at a half pixel. Used for the
+    noise left in a leave-one-out mean that was aligned to frame 0 (undo_shift) and then moved
+    onto frame k (shift_to_frame).
+
+    Parameters
+    ----------
+    shift_a, shift_b : (dx, dy) in plane pixels.
+
+    Returns
+    -------
+    float in (0, 1].
+    """
+    out = 1.0
+    for a, b in zip(shift_a, shift_b):
+        fa, fb = float(a) % 1.0, float(-b) % 1.0
+        out *= float(np.sum(np.convolve([1 - fa, fa], [1 - fb, fb]) ** 2))
+    return out
+
+
+def shift_to_frame(planes, dx, dy, interpolation=cv2.INTER_LINEAR):
+    """Move an image on frame 0's grid onto frame k's grid: the inverse of undo_shift(dx, dy).
+
+    estimate_shift reports frame k's content (dx, dy) right/down of frame 0's, and undo_shift
+    moves it back; here the frame-0 image is moved forward by the same amount, so it lines up
+    with the UNWARPED frame k. Used to bring a low-noise reference to a raw frame instead of
+    resampling the raw frame (review R1). Same bilinear kernel and border as undo_shift.
+
+    Parameters
+    ----------
+    planes : float array (C, h, w) on frame 0's grid.
+    dx, dy : frame k's shift from estimate_shift.
+
+    Returns
+    -------
+    float32 array (C, h, w) on frame k's grid.
+    """
+    return np.stack([undo_shift(np.asarray(p, np.float32), -dx, -dy, interpolation) for p in planes])
 
 
 def electrons_from_model(fit, span):

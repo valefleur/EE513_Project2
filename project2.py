@@ -501,24 +501,43 @@ def run_calibration(args):
     if noise_rows:
         pd.concat(noise_rows, ignore_index=True).to_csv(cal.CAL_DIR / "noise_model.csv", index=False)
     if not dark.empty:
-        rows = [[f"{r.iso}", r.channel, f"{r.black_dn:.3f} ± {r.black_se_dn:.3f}", f"{r.read_dn:.2f}", f"{r.fpn_dn:.2f}"]
-                for r in dark.itertuples()]
+        rows = [[f"{r.iso}", r.channel, f"{r.black_dn:.3f} ± {r.black_se_dn:.3f}",
+                 f"{r.read_dn:.3f} ± {r.read_se_dn:.3f}", f"{r.fpn_dn:.2f}"] for r in dark.itertuples()]
         report.table(["ISO", "channel", "black [DN]", "read noise [DN]", "dark FPN [DN]"], rows, left=(1,))
         latex = out_dir / "partA_dark_frames.txt"
         lf.generate_table([[str(r.iso) for r in dark.itertuples()], list(dark.channel),
                            [lf.latex_pm(r.black_dn, r.black_se_dn, 3) for r in dark.itertuples()],
-                           [f"{v:.2f}" for v in dark.read_dn], [f"{v:.2f}" for v in dark.fpn_dn]],
+                           [lf.latex_pm(r.read_dn, r.read_se_dn, 3) for r in dark.itertuples()],
+                           [f"{v:.2f}" for v in dark.fpn_dn]],
                           ["ISO", "Channel", "Black level (DN)", "Read noise (DN)", "Dark FPN (DN)"],
                           caption="Dark frames (lens capped, 1/10 s, current Lightroom profile): black level as the "
                                   "mean of per-pixel means, its standard error from the spread of the frame means "
                                   "(sd / sqrt(N)), read noise as the rms temporal "
-                                  "sd of one frame, fixed-pattern noise as the spread of per-pixel means with the "
+                                  "sd of one frame (standard error from the spread of each frame's share of the "
+                                  "variance), fixed-pattern noise as the spread of per-pixel means with the "
                                   "temporal part removed. Defective pixels excluded.",
                           output_path=str(latex), VERBOSE=False, align="llrrr", label="tab:partA_dark")
         print(f"    LaTeX: {report.rel(latex)}")
+        if noise_rows:
+            read_noise_cross_check(dark, pd.concat(noise_rows, ignore_index=True))
     print(f"  wrote {report.rel(cal.CAL_DIR)}/: dark_frames.csv, defect_pixels.csv ({len(defects)} rows)"
           f"{', noise_model.csv' if noise_rows else ''}{', shading_rggb.npy/.json' if flats else ''}")
     return {}
+
+
+def read_noise_cross_check(dark, ptc):
+    """Two independent read-noise measurements at the same ISO: the dark frames' temporal sd
+    (rms over channels) and the photon-transfer intercept sqrt(c) of the flat-field pairs."""
+    r = ptc.iloc[0]
+    d = dark[dark["iso"] == r.iso]
+    if d.empty:
+        print(f"    read-noise cross-check: no dark frames at the photon-transfer ISO {r.iso}")
+        return
+    rms = float(np.sqrt(np.mean(d.read_dn.to_numpy(float) ** 2)))
+    rms_se = float(np.sqrt(np.sum((d.read_dn * d.read_se_dn) ** 2)) / (len(d) * rms))
+    ptc_dn, ptc_se = r.read_e * r.K_dn_per_e, r.read_sd_e * r.K_dn_per_e
+    print(f"    read-noise cross-check, ISO {r.iso}: dark frames {report.pm(rms, rms_se, 3)} DN, "
+          f"photon transfer sqrt(c) {report.pm(ptc_dn, ptc_se, 3)} DN ({100 * (rms / ptc_dn - 1):+.1f}%)")
 
 
 # =============================================================================
@@ -536,12 +555,28 @@ def noise_sources(args):
     return sorted((burst_source(d, args, crop=NOISE_ISO_CROP) for d in dirs), key=lambda s: s["isos"][0])
 
 
-def burst_noise_row(source, args):
+def k_anchor():
+    """The conversion gain everything is scaled from: the flat-field photon transfer in
+    calibration/noise_model.csv (unwarped flats, no scene), else Project 1's ISO 64 value.
+
+    Returns (K, K_sd, iso, label).
+    """
+    noise = cal.load_calibration().get("noise")
+    if noise is not None and len(noise):
+        r = noise.iloc[0]
+        return float(r.K_dn_per_e), float(r.K_sd), int(r.iso), f"flat-field PTC, ISO {int(r.iso)}"
+    return P1_K_ISO64, P1_K_ISO64_SD, 64, "Project 1 PTC, ISO 64"
+
+
+def burst_noise_row(source, args, anchor=None):
     """One burst -> one row of the sweep: leave-one-out K per pixel and from block means, the
     neighbor correlations of the scene-free difference, and the DNG's own noise model.
 
     K_expected = P1's ISO 64 K x ISO / 64 is what K would be if ISO were pure analog gain.
+    K_analog = anchor K x (ISO / 2^BaselineExposure) / anchor ISO is what it is if the analog
+    gain stops where BaselineExposure starts (review R1's finding; nx.analog_iso).
     """
+    anchor = anchor or k_anchor()
     avg = bu.average_burst_planes(source["frames"]())
     n, iso, edge = avg["n"], source["isos"][0], bu.valid_margin(avg["shifts"])
     crop = (slice(None), slice(edge, -edge), slice(edge, -edge))
@@ -552,9 +587,12 @@ def burst_noise_row(source, args):
     b = w["blocks"].set_index("k")
     vendor = nx.vendor_noise(source["paths"][0], span) if source.get("paths") else \
         {"K_vendor": None, "read_vendor_e": None, "baseline_ev": None}    # the sample has no DNG of the burst
+    # Analog ISO only where the DNG's BaselineExposure was read (the sample has no DNG of the burst).
+    iso_an = nx.analog_iso(iso, vendor["baseline_ev"]) if vendor["baseline_ev"] is not None else np.nan
     row = {"burst": source["name"], "iso": iso, "frames": n, "region_px": f"{first.shape[2] * 2} x {first.shape[1] * 2}",
            "K_expected": P1_K_ISO64 * iso / 64, "K_vendor": vendor["K_vendor"], "read_vendor_e": vendor["read_vendor_e"],
-           "baseline_ev": vendor["baseline_ev"], "k_ref": w["k_ref"], "K_ratio_ref_to_1": w["k_ratio"],
+           "baseline_ev": vendor["baseline_ev"], "iso_analog": iso_an, "K_analog": anchor[0] * iso_an / anchor[2],
+           "k_ref": w["k_ref"], "K_ratio_ref_to_1": w["k_ratio"],
            "frame0_gain_max_dev": float(np.max(np.abs(w["gains"] - 1)))}
     for k in b.index:
         row.update({f"K_{k}": b.loc[k, "K"], f"K_{k}_sd": b.loc[k, "K_sd"], f"read_e_{k}": b.loc[k, "read_e"]})
@@ -562,6 +600,18 @@ def burst_noise_row(source, args):
     for (dr, dc), (rho, se, _) in w["rho"].items():
         row.update({f"rho_{dr}{dc}": rho, f"rho_{dr}{dc}_se": se})
     return row
+
+
+def flat_whiteness_row(args):
+    """Test 1 on the flat-field pairs of --linearity (nx.flat_pair_whiteness), or None with a note."""
+    try:
+        paths = sorted(p for p in Path(args.linearity).rglob("*") if p.is_file() and p.suffix.lower() == ".dng")
+        iso = int(meta.raw_metadata(paths[0]).iso)
+        black, _ = cal.black_levels(cal.load_calibration(), iso, args.black_level)
+        return nx.flat_pair_whiteness(paths, black, args.saturation, crop=NOISE_ISO_CROP // 2)
+    except (IndexError, ValueError, FileNotFoundError) as e:
+        print(f"    flat-field whiteness skipped: {e}")
+        return None
 
 
 def run_noise_iso(args):
@@ -581,11 +631,12 @@ def run_noise_iso(args):
     out_dir = args.output / "noise_iso"
     out_dir.mkdir(parents=True, exist_ok=True)
     report.banner("CHECK", "R1", f"conversion gain vs. ISO, and is the raw noise white? ({data})")
-    rows = []
+    rows, anchor = [], k_anchor()
     for source in noise_sources(args):
         print(f"  {source['where']}: ISO {source['isos'][0]}, {len(source['files'])} frames ...")
-        rows.append(burst_noise_row(source, args))
+        rows.append(burst_noise_row(source, args, anchor))
     t = pd.DataFrame(rows)
+    flat = flat_whiteness_row(args) if args.data == "full" else None
     t.to_csv(out_dir / "noise_iso.csv", index=False)
     ks = nx.BLOCKS
 
@@ -603,29 +654,46 @@ def run_noise_iso(args):
                  [[f"{r.iso}"] + [report.pm(getattr(r, f"K_{k}"), getattr(r, f"K_{k}_sd"), 3) for k in ks]
                   + [f"{r.K_ratio_ref_to_1:.2f} (k {r.k_ref})"] for r in t.itertuples()])
     print()
-    report.say(f"Test 2, K vs. ISO. Expected = P1's ISO 64 K ({P1_K_ISO64} DN/e-) x ISO / 64; vendor = the DNG's "
-               "NoiseProfile S x span; BaselineExposure = EV added by the raw converter, not in the DN.", indent=4, hang=4)
+    if flat is not None:
+        print()
+        report.say(f"The same test on {flat['n_pairs']} flat-field pairs, ISO {flat['iso']} (no scene, no resampling; "
+                   f"signal {min(flat['signals']):.2f}-{max(flat['signals']):.2f} of full scale). Burst leftovers "
+                   f"(alignment, light drift) can mimic smoothing; here they can't.", indent=4, hang=4)
+        report.table(["flats"] + [f"rho {l}" for l in ("(0,1)", "(1,0)", "(1,1)", "(0,2)", "(2,0)")],
+                     [[f"ISO {flat['iso']}"] + [report.pm(*flat["rho"][lag][:2], 3) for lag in nx.LAGS]])
+        report.table(["flats"] + [f"K_{k} [DN/e-]" for k in ks] + ["K_ref / K_1"],
+                     [[f"ISO {flat['iso']}"] + [report.pm(r.K, r.K_sd, 3) for r in flat["blocks"].itertuples()]
+                      + [f"{flat['k_ratio']:.2f} (k {flat['k_ref']})"]])
+    print()
+    report.say(f"Test 2, K vs. ISO. ISO-scaled = P1's ISO 64 K ({P1_K_ISO64} DN/e-) x ISO / 64 (pure analog gain). "
+               f"Analog ISO = ISO / 2^BaselineExposure, the EV the raw converter adds and the DN never see; "
+               f"analog-scaled = {anchor[0]:.3f} DN/e- ({anchor[3]}) x analog ISO / {anchor[2]}. Vendor = the DNG's "
+               "NoiseProfile S x span.", indent=4, hang=4)
     fmt = lambda v, d=3: "--" if v is None or pd.isna(v) else f"{v:.{d}f}"
-    report.table(["ISO", "K_1", "K_ref", "expected", "K_ref / exp.", "vendor", "read_1 [e-]", "BaselineExp."],
-                 [[f"{r.iso}", fmt(r.K_1), fmt(r.K_ref), fmt(r.K_expected),
-                   fmt(r.K_ref / r.K_expected, 2), fmt(r.K_vendor), fmt(r.read_e_1, 2),
-                   fmt(r.baseline_ev, 2)] for r in t.itertuples()])
+    report.table(["ISO", "K_1", "K_ref", "ISO-scaled", "BaselineExp.", "analog ISO", "analog-scaled", "K_1 / an.", "vendor"],
+                 [[f"{r.iso}", fmt(r.K_1), fmt(r.K_ref), fmt(r.K_expected), fmt(r.baseline_ev, 2),
+                   fmt(r.iso_analog, 0), fmt(r.K_analog), fmt(r.K_1 / r.K_analog, 2), fmt(r.K_vendor)]
+                  for r in t.itertuples()])
 
     latex = out_dir / "noise_iso.txt"
     lf.generate_table([[str(v) for v in t.iso], [lf.latex_pm(r.K_1, r.K_1_sd, 3) for r in t.itertuples()],
                        [str(v) for v in t.k_ref], [lf.latex_pm(r.K_ref, r.K_ref_sd, 3) for r in t.itertuples()]]
-                      + [[fmt(v) for v in t.K_expected], [fmt(v) for v in t.K_vendor],
+                      + [[fmt(v) for v in t.K_expected], [fmt(v, 0) for v in t.iso_analog],
+                         [fmt(v) for v in t.K_analog], [fmt(v) for v in t.K_vendor],
                          [lf.latex_pm(r.rho_01, r.rho_01_se, 3) for r in t.itertuples()],
                          [lf.latex_pm(r.rho_02, r.rho_02_se, 3) for r in t.itertuples()], [fmt(v, 2) for v in t.baseline_ev]],
-                      ["ISO", "$K_1$ (DN/e$^-$)", "$k$", "$K_k$ (DN/e$^-$)", "ISO-scaled P1", "DNG NoiseProfile",
+                      ["ISO", "$K_1$ (DN/e$^-$)", "$k$", "$K_k$ (DN/e$^-$)", "ISO-scaled P1", "Analog ISO",
+                       "Analog-scaled", "DNG NoiseProfile",
                        r"$\rho_{0,1}$", r"$\rho_{0,2}$", "BaselineExposure (EV)"],
                       caption=f"Conversion gain per still-life burst ({data}). $K_1$: leave-one-out fit per pixel "
                               f"(frame 0, brightness-matched, vs. the mean of the other frames); $K_k$: the same fit on "
                               f"$k \\times k$ block means, equal to $K_1$ for white noise. ISO-scaled "
-                              f"P1: {P1_K_ISO64} DN/e$^-$ at ISO 64 $\\times$ ISO/64. $\\rho$: correlation of the "
+                              f"P1: {P1_K_ISO64} DN/e$^-$ at ISO 64 $\\times$ ISO/64. Analog ISO: ISO / $2^{{\\mathrm{{BaselineExposure}}}}$; "
+                              f"analog-scaled: {anchor[0]:.3f} DN/e$^-$ ({anchor[3]}) $\\times$ analog ISO / {anchor[2]}. "
+                              f"$\\rho$: correlation of the "
                               f"scene-free difference between mosaic neighbors one and two pixels apart. "
                               f"Uncertainties: fit standard errors; $1/\\sqrt{{\\text{{pairs}}}}$ for $\\rho$.",
-                      output_path=str(latex), VERBOSE=False, align="rrrrrrrrr", label="tab:noise_iso")
+                      output_path=str(latex), VERBOSE=False, align="rrrrrrrrrrr", label="tab:noise_iso")
     fig = out_dir / "noise_iso_K_vs_iso.png"
     ifig.k_vs_iso_figure(t, P1_K_ISO64, fig, f"Conversion gain vs. ISO ({data})")
     print(f"    LaTeX: {report.rel(latex)}; table (CSV): {report.rel(out_dir / 'noise_iso.csv')}; figure: {report.rel(fig)}")
@@ -661,6 +729,30 @@ def clean_text(psnr_db):
 def short_change(text, width=30):
     """The ablation's description cut to fit the console table (the CSV and LaTeX keep it whole)."""
     return text if len(text) <= width else text[:width - 3].rstrip(" ,(") + "..."
+
+
+def noise_fit(single, truth, n, floor):
+    """The one noise-model recipe for every burst: slope a from the burst, floor b from the dark
+    frames at the same ISO (cal.read_noise_floor). A burst of a lit scene can't resolve b (it
+    is ~1% of the darkest bin's variance) and a free fit swings it negative; the dark frames
+    measure it directly. Only where an ISO has no dark frames (the synthetic test samples)
+    is b fitted freely, and the printout says so."""
+    return bu.noise_model_from_burst(single, truth, n, b_fixed=floor["b"] if floor else None,
+                                     b_sd=floor["b_sd"] if floor else 0.0)
+
+
+def floor_note(fit, floor):
+    """How b was obtained, for the console."""
+    if floor:
+        return f"(fixed; {floor['source']})"
+    return "(FITTED: no dark frames at this ISO" + ("; < 0, the denoiser uses 0)" if fit["b"] < 0 else ")")
+
+
+def read_text(floor, read_e, read_sd_e):
+    """Read noise in electrons, or why it isn't one."""
+    if np.isnan(read_e) or (not floor and read_sd_e > read_e):
+        return "not resolved (no dark frames at this ISO)"
+    return report.pm(read_e, read_sd_e, 2)
 
 
 def truth_noise(avg, crop, first_lin, still_life_cal, args, margin):
@@ -712,8 +804,9 @@ def run_part_a(args):
     by a stage counts as that stage's error. Scores: PSNR and SSIM of the display image against
     the truth, scene-sampling uncertainty over tiles; an ablation's cost is baseline PSNR minus
     its PSNR, paired by tile (positive = the correct order is better, as the template asks).
-    Noise model for denoising: fitted from frame 0 against the leave-one-out mean
-    (bu.noise_model_from_burst), no spatial assumption needed.
+    Noise model for denoising: the slope a fitted from frame 0 against the leave-one-out mean
+    (bu.noise_model_from_burst), no spatial assumption needed; the floor b from the dark frames
+    at the burst's ISO (noise_fit).
     Then the same pipeline at full resolution on the committed detector frame, timed per stage.
     """
     data = announce(args, "Part A")
@@ -735,14 +828,11 @@ def run_part_a(args):
     # Frame 0's brightness differs from the others' (outdoor light drifts: 1.2% on the sample);
     # unmatched, (g - 1) x enters d and widens each signal bin's spread (noise_iso.frame_gains).
     g0 = nx.frame_gains(first_lin, loo_lin)
-    fit = bu.noise_model_from_burst(first_lin / g0[:, None, None], loo_lin, n)
-    # b < 0 is not a variance: the read-noise floor is below what the bins resolve. The
-    # denoiser uses b = 0 then (shot noise only); the fit itself is reported as measured.
-    still_life_cal["noise"] = (fit["a"], max(fit["b"], 0.0))
     span = args.saturation - args.black_level
-    K = fit["a"] * span
-    K_sd = fit["a_sd"] * span
-    read_e = np.sqrt(max(fit["b"], 0)) * span / K
+    floor = cal.read_noise_floor(calib, iso, span)
+    fit = noise_fit(first_lin / g0[:, None, None], loo_lin, n, floor)
+    still_life_cal["noise"] = (fit["a"], max(fit["b"], 0.0))
+    K, K_sd, read_e, read_sd_e = bu.electrons_from_model(fit, span)
 
     report.banner("PART", "A", f"classical pipeline and ablation ({data})")
     report.say(f"burst {source['where']}, ISO {iso}, {n} frames; region {shape[1] * 2} x {shape[0] * 2} px "
@@ -760,10 +850,13 @@ def run_part_a(args):
         ("color matrix", STILL_LIFE_LIGHTING, f"{still_life_cal['n_charts'][1]} chart matrices, max sd {still_life_cal['M_sd'].max():.3f}"),
         ("frame 0 brightness vs. others", " ".join(f"{g:.3f}" for g in g0), "R G1 G2 B; divided out"),
         ("noise model a", f"{fit['a']:.3e}", f"± {fit['a_sd']:.1e}  (var = a x + b, linear)"),
-        ("noise model b", f"{fit['b']:.2e}", f"± {fit['b_sd']:.1e}" + ("  (< 0: denoiser uses 0)" if fit["b"] < 0 else "")),
+        ("noise model b", f"{fit['b']:.2e}", f"± {fit['b_sd']:.0e} " + floor_note(fit, floor)),
+        ("read noise [DN]", f"{floor['read_dn']:.2f}" if floor else "--",
+         (f"± {floor['read_se_dn']:.2f}; " if floor and np.isfinite(floor["read_se_dn"]) else "")
+         + ("dark frames, rms of R G1 G2 B" if floor else "no dark frames at this ISO")),
         ("conversion gain K = a span", f"{K:.3f} ± {K_sd:.3f}",
          f"DN/e-; ISO-scaled P1 {P1_K_ISO64 * iso / 64:.3f}"),
-        ("read noise sqrt(b) span / K", f"{read_e:.2f}", "e-" + ("  (not resolved)" if fit["b"] <= 0 else ""))])
+        ("read noise", read_text(floor, read_e, read_sd_e), "e- = read [DN] / K")])
     ifig.noise_model_figure(fit["table"], fit, out_dir / "partA_noise_model.png",
                             f"Noise model from the burst (frame 0 vs. mean of the other {n - 1}), ISO {iso}")
     fit["table"].to_csv(out_dir / "partA_noise_model_bins.csv", index=False)
@@ -950,8 +1043,10 @@ def clean_training_images(args, calib):
 def run_part_b(args):
     """Part B: train (or load) the 4-channel DnCNN; score it against NLM on held-out real pairs.
 
-    Per still-life burst (one per ISO): align the frames; fit the noise model on the LAST frame
-    (never scored); score frames 0..TEST_FRAMES-1, each brightness-matched and denoised by NLM
+    Per still-life burst (one per ISO): align the frames; fit the noise model on one never-scored
+    frame and score TEST_FRAMES others (lrn.burst_pairs: by default frame 0 fits and frames
+    1..TEST_FRAMES are scored as loaded, the truth moved onto them; --no-shift-truth resamples
+    the frames instead, review R1), each brightness-matched and denoised by NLM
     (isp.nlm_denoise_planes) and by the network (learned.learned_denoise_planes), both with that
     burst's model, against the aligned mean of the other frames. Scores: PSNR on the raw planes,
     and PSNR, SSIM and LPIPS of the display image (Part A's render: defects, shading, white
@@ -971,15 +1066,24 @@ def run_part_b(args):
     # ---- real bursts: aligned stacks, noise models, test pairs ----
     bursts, levels = [], []
     for source in part_b_sources(args):
-        stack, shifts = bu.aligned_frames(source["frames"]())
+        stack, shifts, raw = bu.aligned_frames(source["frames"](), keep_raw=True)
         e = bu.valid_margin(shifts)
-        stack = stack[:, :, e:-e, e:-e]
-        bp = lrn.burst_pairs(stack)
-        iso, m = source["isos"][0], bp["model"]
+        stack, raw = stack[:, :, e:-e, e:-e], raw[:, :, e:-e, e:-e]
+        # Review R1: by default the truth is moved to each unwarped frame (--no-shift-truth: the
+        # frames are resampled onto frame 0's grid instead, which quiets their noise).
+        iso = source["isos"][0]
+        floor = cal.read_noise_floor(calib, iso, span)
+        bp = lrn.burst_pairs(stack, raw=raw, shifts=shifts, floor=floor) if args.shift_truth \
+            else lrn.burst_pairs(stack, floor=floor)
+        del raw
+        m = bp["model"]
         K, K_sd, read_e, read_sd = bu.electrons_from_model(m, span)        # with the a-b covariance (P1's formula)
         levels.append({"iso": iso, "a": m["a"], "a_sd": m["a_sd"], "b": max(m["b"], 0.0), "b_fit": m["b"],
                        "b_sd": m["b_sd"], "K_dn_per_e": K, "K_sd": K_sd, "read_e": read_e,
-                       "read_sd_e": read_sd, "frames": bp["n"], "burst": source["name"]})
+                       "read_sd_e": read_sd, "frames": bp["n"], "burst": source["name"],
+                       "b_source": floor["source"] if floor else "fitted (no dark frames at this ISO)",
+                       "read_dn": floor["read_dn"] if floor else np.nan,
+                       "read_se_dn": floor["read_se_dn"] if floor else np.nan})
         origin = (source["origin"][0] + e, source["origin"][1] + e)
         bursts.append({"iso": iso, "source": source, "stack": stack, "bp": bp, "origin": origin,
                        "full_shape": source["full_plane_shape"] or FULL_PLANE_SHAPE})
@@ -987,13 +1091,22 @@ def run_part_b(args):
     levels.to_csv(out_dir / "partB_noise_levels.csv", index=False)
 
     report.banner("PART", "B", f"learned denoiser vs. non-local means ({data})")
-    report.table(["ISO", "frames", "K [DN/e-]", "read [e-]", "a", "b"],
+    report.table(["ISO", "frames", "K [DN/e-]", "read [DN]", "read [e-]", "a", "b"],
                  [[f"{r.iso}", f"{r.frames}", report.pm(r.K_dn_per_e, r.K_sd, 3),
-                   "not resolved" if r.read_sd_e is None or np.isnan(r.read_sd_e) or r.read_sd_e > r.read_e
+                   "fitted" if np.isnan(r.read_dn) else report.pm(r.read_dn, r.read_se_dn, 2)
+                   if np.isfinite(r.read_se_dn) else f"{r.read_dn:.2f}",
+                   "not resolved" if np.isnan(r.read_sd_e) or (np.isnan(r.read_dn) and r.read_sd_e > r.read_e)
                    else report.pm(r.read_e, r.read_sd_e, 2),
                    f"{r.a:.3e}", f"{r.b_fit:.2e}"] for r in levels.itertuples()], left=())
-    report.say("Noise model per burst: its LAST frame against the mean of the others (never scored). These "
-               "are per-pixel values; the review's R1 (K vs. ISO) is still open, see the tracker.", indent=4)
+    report.say("b (the read-noise floor) from the dark frames at each burst's ISO; a fitted with b fixed "
+               "(noise_fit). Read noise in e- = read [DN] / K, its error from both.", indent=4, hang=4)
+    report.say("Noise model per burst: one never-scored frame against the mean of the others. "
+               + (f"Frame 0, the only one never resampled; scored frames 1-{lrn.TEST_FRAMES} as loaded, with the mean "
+                  "moved onto each (--no-shift-truth: the last frame and frames 0-3 resampled onto frame 0's grid, "
+                  "which quiets their noise and reads K low)." if args.shift_truth else
+                  f"The last frame, and scored frames 0-{lrn.TEST_FRAMES - 1}, resampled onto frame 0's grid "
+                  "(--no-shift-truth), which quiets their noise and reads K low.") + " Above about ISO 430 the analog gain stops and K stops rising: the rest of the ISO is "
+               "DNG BaselineExposure (review R1, --noise-iso).", indent=4, hang=4)
 
     # ---- the model: load the committed one, or train ----
     train_isos = [i for i in args.train_isos if i in set(levels.iso)] or list(levels.iso)
@@ -1073,7 +1186,7 @@ def run_part_b(args):
                                 "detail_verdict": verdict["verdict"]})
             d, d_sd = mt.psnr_difference(scores["DnCNN"], scores["NLM"])
             records.append({"iso": b["iso"], "frame": p["frame"], "method": "DnCNN - NLM", "psnr_db": d, "psnr_sd": d_sd})
-            if p["frame"] == 0:
+            if p is b["bp"]["pairs"][0]:                     # the first scored frame
                 keep[b["iso"]] = {"imgs": imgs, "truth": truth_img}
     scores = pd.DataFrame(records)
     scores.to_csv(out_dir / "partB_scores.csv", index=False)
@@ -1125,12 +1238,13 @@ def run_part_b(args):
     t = levels[levels.iso == test_iso].iloc[0]
     s = summary.set_index(["iso", "method"])
     stack = next(b for b in bursts if b["iso"] == test_iso)["stack"]
-    ref_std, ref_mad = lrn.reference_residual_noise(stack, 0)
+    ref_std, ref_mad = lrn.reference_residual_noise(stack, next(b for b in bursts if b["iso"] == test_iso)["bp"]["pairs"][0]["frame"])
     get = lambda method, col, unc: res.pair(round(float(s.loc[(test_iso, method), col]), 4), round(float(s.loc[(test_iso, method), unc]), 4))
     lp_ok = not np.isnan(s.loc[(test_iso, "NLM"), "lpips"])
     return {
         "denoise_reference": f"leave-one-out mean of the other {int(t.frames) - 1} aligned frames of a static scene "
-                             f"({t.burst}, central {stack.shape[3] * 2} x {stack.shape[2] * 2} px)",
+                             f"({t.burst}, central {stack.shape[3] * 2} x {stack.shape[2] * 2} px)"
+                             + (", shifted onto each unwarped test frame" if args.shift_truth else ""),
         "denoise_ground_truth_frames_averaged": int(t.frames) - 1,
         "denoise_reference_residual_noise_dn": res.pair(round(ref_std * span, 3), round(abs(ref_std - ref_mad) * span, 3)),
         "denoise_test_iso": int(test_iso),
@@ -1311,6 +1425,9 @@ def build_parser():
     pb.add_argument("--model", type=Path, default=MODEL_PATH,
                     help=f"trained model to load (and, with --data full, to save) (default: {MODEL_PATH})")
     pb.add_argument("--retrain", action="store_true", help="train even if --model exists")
+    pb.add_argument("--shift-truth", dest="shift_truth", action=argparse.BooleanOptionalAction, default=True,
+                    help="score and fit each burst frame as loaded, moving the leave-one-out truth onto it (default); "
+                         "--no-shift-truth resamples the frame onto frame 0's grid instead (review R1)")
     pb.add_argument("--train-steps", type=int, default=None,
                     help=f"training steps (default: {lrn.STEPS} full, {SAMPLE_TRAIN_STEPS} sample)")
     pb.add_argument("--train-isos", type=int, nargs="+", default=list(lrn.TRAIN_ISOS),

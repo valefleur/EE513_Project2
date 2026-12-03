@@ -20,8 +20,9 @@ level and defects removed, binned 2 x 2 within each plane, which cuts their own 
 by 4 (training targets must be much cleaner than the inputs are noisy).
 
 Evaluation is on REAL pairs never seen in training (the assignment: "not on more synthetic
-data"): frames 0..T-1 of each still-life burst, each against the aligned mean of the burst's
-other frames, brightness-matched first (noise_iso.frame_gains).
+data"): frames of each still-life burst, each against the aligned mean of the burst's other frames,
+brightness-matched first (noise_iso.frame_gains); by default the frames are scored as loaded
+and the mean is moved onto them (burst_pairs, review R1).
 
 Assignment text paraphrased from Prof. James McNames' Project 2 assignment, Part B. Written
 with help from Claude (Anthropic).
@@ -195,38 +196,89 @@ def load_model(path):
 # Real test pairs
 # ---------------------------------------------------------------------------
 
-def burst_pairs(stack, n_test=TEST_FRAMES):
+def truth_frames(shifts, k, n):
+    """The n that noise_model_from_burst should use for frame k when its truth was resampled.
+
+    noise_model_from_burst assumes the truth (mean of the other n - 1 frames) has noise
+    variance s^2 / (n - 1), so var(d) = s^2 n / (n - 1). Each other frame j was moved onto frame
+    0's grid and the mean then onto frame k's, so its noise keeps the fraction
+    v_j = burst.resampled_noise_factor(shift_j, shift_k), and the truth's variance is
+    r s^2 with r = sum_j v_j / (n - 1)^2. Choosing n_eff with n_eff / (n_eff - 1) = 1 + r,
+    i.e. n_eff = 1 + 1 / r, makes the fit exact for white noise. With no shifts (or all whole
+    pixels) r = 1 / (n - 1) and n_eff = n. At the ~0.05 px of the real bursts it changes K by
+    about 1%; at 0.3 px on every frame by 9%. For frame 0 (shift (0, 0)) only the alignment
+    of the others counts.
+    """
+    if shifts is None:
+        return n
+    r = sum(bu.resampled_noise_factor(shifts[j], shifts[k]) for j in range(n) if j != k) / (n - 1) ** 2
+    return 1.0 + 1.0 / r
+
+
+def burst_pairs(stack, n_test=TEST_FRAMES, raw=None, shifts=None, floor=None):
     """Test pairs and a noise model from one aligned burst, keeping the two apart.
 
-    The noise model is fitted on the LAST frame against the mean of the others (never scored);
-    frames 0..n_test-1 are each scored against the mean of all other frames (leave-one-out),
-    after dividing out their brightness relative to that mean (noise_iso.frame_gains: the light
-    drifts between frames outdoors, and that drift is not the denoiser's error).
+    Every scored frame is compared with the mean of all the other frames (leave-one-out),
+    after dividing out its brightness relative to that mean (noise_iso.frame_gains: the light
+    drifts between frames outdoors, and that drift is not the denoiser's error). The noise
+    model comes from a frame that is never scored.
+
+    Which frame is resampled (review R1). Every aligned frame but 0 has been resampled by
+    burst.undo_shift; a bilinear shift by a fraction f per axis scales white-noise variance by
+    ((1-f_x)^2 + f_x^2)((1-f_y)^2 + f_y^2) (0.85 at 0.04 px per axis, 0.67 at 0.1 px) and
+    correlates neighbors. Two modes:
+
+    shift the truth (raw and shifts given; project2.py's default)
+        noise model: frame 0, the only frame never resampled, against the mean of the others on
+        its own grid; n corrected for the quieter, resampled others (truth_frames).
+        scored: frames 1..n_test as loaded, each against the leave-one-out mean moved onto its
+        grid (burst.shift_to_frame). The mean carries 1/(n - 1) of a frame's noise, so moving
+        it costs little noise; it does blur its scene by the sub-pixel shift, which lowers
+        every method's score alike.
+    resample the frames (no raw; --no-shift-truth, the original construction)
+        noise model: the last frame, resampled; scored: frames 0..n_test-1, resampled. K
+        reads low by the factor above (on the sample burst, 6-38% per frame).
 
     Parameters
     ----------
     stack : (N, 4, h, w) aligned linear frames (burst.aligned_frames), N >= n_test + 2.
+    n_test : number of frames scored.
+    raw, shifts : the unwarped frames (N, 4, h, w) and the (N, 2) shifts from
+        aligned_frames(..., keep_raw=True), cropped like stack; both or neither.
+    floor : calibration.read_noise_floor dict for this ISO, or None. Given, b is fixed at the
+        dark frames' value and only a is fitted (burst.noise_model_from_burst).
 
     Returns
     -------
-    dict with model (noise_model_from_burst dict of the last frame), pairs (list of dicts:
-    frame, noisy, truth, gain), n (frames in the burst).
+    dict with model (noise_model_from_burst dict), model_frame, pairs (list of dicts: frame,
+    noisy, truth, gain), n (frames in the burst), shift_truth (bool).
     """
     n = stack.shape[0]
     if n < n_test + 2:
         raise ValueError(f"need at least {n_test + 2} frames, got {n}")
+    if (raw is None) != (shifts is None):
+        raise ValueError("pass raw and shifts together")
+    shift_truth = raw is not None
     total = stack.astype(np.float64).sum(0)
-    loo = lambda k: (total - stack[k]) / (n - 1)
-    last = n - 1
-    g_last = nx.frame_gains(stack[last], loo(last))
-    model = bu.noise_model_from_burst(stack[last] / g_last[:, None, None], loo(last), n)
+
+    def pair(k):
+        t = (total - stack[k]) / (n - 1)
+        if shift_truth:
+            return raw[k].astype(np.float64), bu.shift_to_frame(t, *shifts[k]).astype(np.float64)
+        return stack[k].astype(np.float64), t
+
+    model_frame, scored = (0, range(1, n_test + 1)) if shift_truth else (n - 1, range(n_test))
+    s, t = pair(model_frame)
+    g = nx.frame_gains(s, t)
+    model = bu.noise_model_from_burst(s / g[:, None, None], t, truth_frames(shifts, model_frame, n),
+                                      b_fixed=floor["b"] if floor else None, b_sd=floor["b_sd"] if floor else 0.0)
     pairs = []
-    for k in range(n_test):
-        t = loo(k)
-        g = nx.frame_gains(stack[k], t)
-        pairs.append({"frame": k, "noisy": (stack[k] / g[:, None, None]).astype(np.float32),
+    for k in scored:
+        s, t = pair(k)
+        g = nx.frame_gains(s, t)
+        pairs.append({"frame": k, "noisy": (s / g[:, None, None]).astype(np.float32),
                       "truth": t.astype(np.float32), "gain": g})
-    return {"model": model, "pairs": pairs, "n": n}
+    return {"model": model, "model_frame": model_frame, "pairs": pairs, "n": n, "shift_truth": shift_truth}
 
 
 def reference_residual_noise(stack, k):
