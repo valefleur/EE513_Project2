@@ -39,11 +39,16 @@ report draft exists.
    commit `models/dncnn_bayer_vst.pt` (~170 KB) so sample runs reuse it. R1 is closed (analog
    gain stops near ISO 430); rerun with the corrected fit (frame 0, never resampled), which
    raises every per-burst K, so retrain (`--retrain`).
-4b. ⬜ **Reminder before Part C: the [[Noise2Noise]] ambition item.** Ambition points are 3 of the
+4b. ⬜ **Reminder: the [[Noise2Noise]] ambition item.** You asked (Dec 3) to be reminded once Part C
+   is integrated and you're on bugs and performance. Ambition points are 3 of the
    30, a grading line like the others, not extra credit. Plan: input frame i, target frame j of a
    real burst (`burst.aligned_frames`), on a burst or region other than the test one, compared
    with the supervised DnCNN on the same held-out pairs.
-5. ⬜ Part C: reuse `onnx_export.py` for latency; time the whole pipeline; run the [[Object detection|detector]].
+5. 🟡 **Part C**: written, tested, and run on the committed frame with a stand-in detector (my
+   sandbox can't download the weights). **Your turn:**
+   `uv run python project2.py --data full --part-c > misc/project2_full_data_part-c_output.txt`
+   on the Mac (MPS for the denoiser, the GPU timing and the detector). It saves after every scene
+   and resumes, so an interruption costs one scene. Commit `models/dncnn_bayer_vst.onnx` (~170 KB).
 6. ⬜ Report (3–5 pp), statement (1 p), README, video, PDF.
 
 ---
@@ -193,14 +198,14 @@ was already fixed by the hot/warm split and is not repeated here.
 | Status | Label | Task                                                                                                                                                                                           | Reuse                                                                                                                               |
 | :----- | :---- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | ✅      | [req] | [[ONNX]] export with free H, W; matches PyTorch                                                                                                                                                | `onnx_export.export_denoiser`, `compare_with_pytorch`, `tests/test_onnx_export.py`                                                  |
-| 🟡      | [req] | CPU latency at a stated size: mean ± spread, first run discarded                                                                                                                               | `onnx_export.time_session` (HW7 Problem 17 at 512²)                                                                                 |
-| ✅      | [req] | GPU: CPU only for now; say so in the report (Q8)                                                                                                                                               | `onnx_export.hardware_description`                                                                                                  |
-| ⬜      | [req] | End-to-end time of the pipeline on one full-res frame; which stage dominates; gap vs. phone                                                                                                    | `time.perf_counter` per stage in `project2.py`                                                                                      |
-| ⬜      | [req] | Pretrained detector on 3 versions per scene (mine, phone JPEG, minimal raw path); fixed threshold; count, mean confidence, agreement with phone JPEG ([[IoU]] matching); justify the reference | torchvision COCO weights (Q5)                                                                                                       |
+| 🟡 | [req] | Learned-stage latency at a stated size: the Part B DnCNN exported to ONNX (4 planes in, free H and W), timed on one full frame's planes (2015 × 1511 per plane = a 4030 × 3022 frame), mean ± sd, first run discarded. Sample (2-core Xeon): 2.5 s | `ox.export_denoiser` (HW7, now C channels), `time_session`; `project2.learned_stage_latency`; `partC_learned_latency.csv` |
+| 🟡 | [req] | GPU latency on your Mac: the same network in PyTorch on MPS, synchronized (`ox.time_torch`); onnxruntime has no Apple-GPU provider, so its CoreML provider is also timed when available | `ox.time_torch`, `gpu_name` |
+| 🟡 | [req] | End-to-end time per stage on every detector scene (full 12 MP frames), mean ± sd over frames; slowest stage and its share. Sample: 8.6 s, denoise 50% (CPU DnCNN), demosaic 32%. Gap vs. phone: talking point | `project2.detector_versions`, `partC_scenes.csv` |
+| 🟡 | [req] | Pretrained detector (Faster R-CNN ResNet-50 FPN v2, COCO) at 0.5 on phone JPEG, my ISP and raw minimal, all oriented to the JPEG and shrunk to 1344 px; detections, mean confidence (se by scene), agreement with the phone (2 × matches / both counts; same class, IoU > 0.5) and hand-labeled classes found | `my_library/detector.py`, `project2.run_part_c`; `partC_detector.txt`, `partC_detections.png` |
 | 🟡      | [req] | Detector scene table: which scenes, lighting (sets the WB), COCO objects, what makes each hard                                                                                                 | `make_sample_data.py --tables-only` writes `misc/detector_scenes.csv` pre-filled from the files; hand columns survive re-runs (Q15) |
 | ⬜      | [opt] | Check the street lighting type on the block of `APC_0872` (halogen headlights in frame; which P1 round is closest?)                                                                            | Your note in `misc/detector_scenes.csv`                                                                                             |
 | ⬜      | [opt] | Ask your SIL what lighting is in her living room and kitchen (probably LED and fluorescent); relabel `APC_0885` and any other scenes shot there. ANSWER: SIL said they were LED.               | Your note in `misc/detector_scenes.csv`                                                                                             |
-| ⬜      | [req] | Which stages help / are neutral / hurt the detector                                                                                                                                            | Re-run detector on ablated pipeline outputs                                                                                         |
+| 🟡 | [req] | Which display stages help / are neutral / hurt: my ISP minus my ISP without sharpening, the tone curve, the color matrix or denoising, paired over scenes, against both references (> 2 se = helps / hurts) | `project2.detector_summary`, `partC_stage_effects.csv` |
 | ⬜      | [opt] | Gradio front end for the demo                                                                                                                                                                  | `gradio` is in the learning group                                                                                                   |
 
 ### Ambition (pick one; see Q9 answer)
@@ -269,6 +274,9 @@ was already fixed by the hot/warm split and is not repeated here.
    gain, so high ISO shows them best. Add ISO 64 if it costs nothing.==
 5. **Detector.** torchvision Faster R-CNN (more accurate, slower) or SSDlite (fast)? Fixed threshold
    0.5? _Answer:_
+   _Reply (Dec 3, decided so Part C could be built tonight; change if you disagree):_ Faster R-CNN
+   ResNet-50 FPN v2 (torchvision's most accurate COCO model in the box, and it runs on MPS), fixed
+   threshold 0.5. `--det-threshold` and `--det-iou` change them.
 6. **Detail scene.** _Answer:_ The scene has a red apple; green leaves of grass, dandelion and pine
    needles; and some orange fungus. ✅ (the ISO 64 still life is the detail scene)
 7. **`results2.template.json`.** _Answer:_ Added (`misc/`). ✅ `my_library/results.py` validates against it.
@@ -485,7 +493,13 @@ whenever a choice is made or a check is run.
 | Read-noise uncertainty propagated with the slope-intercept covariance, exactly as Project 1                                                                                                     | r = sqrt(b) / a; slope and intercept of a fit are anti-correlated, and leaving the covariance out understates the uncertainty (by about 30% in the Monte Carlo test)                                                                                                                                                           | The uncorrelated `hypot` form first used in Part B                                                       | `burst.electrons_from_model`                                                       |
 | Denoiser runtime: wall time per call on the scored crops (first call reported apart), training patches/s with progress printing timed separately, peak resident memory and GPU allocator memory | Cheap to collect while scoring; separates one-time warm-up and console output from the work itself. Part C measures the exported model's latency properly                                                                                                                                                                      | Timing the whole Part B run                                                                              | `project2.runtime_summary`, `partB_runtime.csv`                                    |
 | Correct each image with the dark-frame defects of its nearest ISO (plus flat-field defects)                                                                                                     | Hot pixels grow with gain; another ISO's list is the wrong one (the union put 5954 into the ISO 2000 still life)                                                                                                                                                                                                               | The union over ISOs                                                                                      | `calibration.local_defects`                                                        |
-| Noise2Noise after the required parts; CPU-only latency                                                                                                                                          | Points and time (Q8, Q9)                                                                                                                                                                                                                                                                                                       | Orca GPU now                                                                                             | —                                                                                  |
+| Noise2Noise after the required parts (reminder at step 4b); GPU latency on the Mac's MPS | Points and time (Q8, Q9); you asked for MPS instead of Orca or CPU only | Orca GPU | — |
+| Part C's pipeline uses the Part B DnCNN as its denoiser (`--partc-denoiser nlm` for NLM) | Part C is about deploying the learned stage; Part B shows where it beats NLM (pending your full run) | NLM only | `--partc-denoiser` |
+| Two references for the detector: the phone JPEG (box agreement) and the hand labels (classes found) | Neither is ground truth. The phone JPEG says "like a tuned commercial ISP"; the labels say "the objects that are really there" and don't favor any ISP | Phone JPEG only | `my_library/detector.py` |
+| Agreement = 2 × matches / (n_mine + n_phone), same class and IoU > 0.5, greedy by score; scenes where neither detects anything left out | Symmetric (F1/Dice); one number per scene, so mean ± se over scenes. Greedy-by-score is COCO's rule | Recall against the phone only (ignores extra detections); counting empty scenes as perfect | `det.agreement` |
+| Every version oriented to the JPEG's displayed orientation and shrunk to a 1344-px long side before detection | The raw file is in sensor orientation; Faster R-CNN resizes to an 800-px short side anyway, so the same shrink for all costs nothing and saves memory | Detecting at 12 MP | `det.find_rotation`, `shrink` |
+| Stage-removal versions share the full pipeline's exposure; "raw minimal" has none | A version differs from my ISP only by the stage it leaves out; raw minimal is the assignment's "nothing else" | Re-exposing each version | `project2.detector_versions` |
+| Part C saves after every scene and resumes | Your rule: no long run should lose finished work | One write at the end | `run_part_c`, `--recompute` |
 
 ### Verification
 
@@ -557,6 +571,13 @@ whenever a choice is made or a check is run.
 | Clean-input column and truth ceiling, end to end (R2, R4)                     | Synthetic Part A sample                                                                              | Baseline clean > 45 dB; ceiling above every row                                                                                                        | `test_isp.py`                                                         |
 | Black level and its uncertainty (R5)                                          | Integer DN frames, true black 527.37, frame-wide offset sd 0.2 DN                                    | Black off the 1/N grid and within 4 SE; SE within 60% of the analytic 0.058 DN                                                                         | `test_calibration.py`                                                 |
 | DNG NoiseProfile and BaselineExposure reader                                  | A TIFF written with known tags; a file without them                                                  | Exact; None when absent                                                                                                                                | `tests/test_noise_iso.py`                                             |
+| Box IoU | torchvision.ops.box_iou on 600 random pairs | Equal to 1e-12 | `test_detector.py` |
+| Matching | Constructed cases: class mismatch, low IoU, one-to-one, greedy order changing the count | All as designed | `test_detector.py` |
+| Orientation matching | The same scene turned 0–3 quarter turns, other tone curve and size | Every turn recovered, correlation > 0.9 | `test_detector.py` |
+| Detector classes | torchvision's weight metadata (no download) | Identical to `coco.CATEGORIES` | `test_detector.py` |
+| 4-channel ONNX | PyTorch float32 and float64 on an odd-sized input | Within float32 rounding; real run 2.4e-7 vs 1.6e-7 | `test_detector.py`, Part C output |
+| Part C end to end | Synthetic neutral scene, a quarter-turned "phone JPEG", untrained DnCNN, stand-in detector | Turn found; tables, figure, ONNX, results; second run uses the per-scene cache | `test_detector.py` |
+| HW7 ONNX helpers after the C-channel change | HW7's own tests | Unchanged, passing | `test_onnx_export.py` |
 
 ### Failure modes found
 
@@ -651,6 +672,15 @@ whenever a choice is made or a check is run.
   correlated, and Project 1 includes the covariance. Caught by your question. Now one helper
   uses P1's formula, and a Monte Carlo test shows the old form was off by more than 15%.
 
+- **Two of my Part C test expectations were wrong, not the code.** The greedy-matching test
+  expected 0 matches where greedy order correctly gives 1. The end-to-end test's synthetic
+  scene gave each Bayer plane its own random texture, so its "colors" shared no edges and the
+  orientation correlation was low (0.4). The right turn was still found. Fixed the tests: a
+  case where greedy order changes the count, and one neutral scene seen by all four channels
+  (correlation > 0.9).
+- **My table aligner would have re-padded every table you edited** (190 changed lines of
+  whitespace). Reverted; tracker edits now only check tables, never reformat them.
+
 ### AI tools used
 
 - Claude Opus 5.5 (Anthropic): code, tests, docstrings and this tracker, delivered as patches that
@@ -697,6 +727,17 @@ whenever a choice is made or a check is run.
 ---
 
 ## Talking points (fill in as numbers arrive)
+
+- **Part C on the committed frame** (my sandbox: 2-core Xeon, CPU only, stand-in detector):
+  - ONNX matches PyTorch to 2.4e-7, the size of float32's own rounding (1.6e-7).
+  - The learned stage takes 2.5 s on a 12 MP frame on the CPU.
+  - The whole pipeline takes 8.6 s, denoising 50% and demosaicing 32%. The phone takes a few ms
+    on fixed-function ISP hardware: roughly a thousandfold gap, mostly NumPy and Python doing
+    per-pixel work one stage at a time, with every stage writing a full 12 MP float image to memory.
+  - Your Mac's MPS numbers replace these.
+- **Part C limitation to state:** `APC_0857` is noted "jpg zoomed". Its JPEG frames the scene
+  differently, so box agreement is penalized there regardless of the ISP. The per-scene table
+  (`partC_per_scene.csv`) shows it; report it rather than drop it silently.
 
 - **Part 0 (ISO 2000, 20 frames, 2011 × 1507 reference):** against the averaged reference,
   bilinear 40.46 ± 0.71 dB and MHC 40.38 ± 0.68 dB; MHC − bilinear = −0.08 ± 0.05 dB (paired),
@@ -859,3 +900,8 @@ whenever a choice is made or a check is run.
 - R14: read-noise floor from dark frames at every burst ISO (64, 80, 200, 1000, 2000), slope
   fitted with b fixed (Part A, Part B), read-noise SE from the frames, ISO 200 cross-check
   against the photon-transfer intercept.
+- Part C: `my_library/detector.py` (Faster R-CNN wrapper, orientation, IoU matching, agreement,
+  labels found), HW7's ONNX helpers generalized to C channels plus GPU timing (`ox.time_torch`),
+  `project2.run_part_c` (learned-stage latency, per-scene pipeline versions and stage times,
+  detections saved per scene, summary and stage effects, LaTeX, figure, results), shared
+  `scene_calibration`. 15 tests in `test_detector.py`. Run on the committed frame.

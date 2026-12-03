@@ -1,0 +1,231 @@
+"""detector.py -- Project 2 Part C: does the picture my pipeline makes help a machine that looks at it?
+
+A pretrained COCO detector (torchvision Faster R-CNN, ResNet-50 FPN v2) is run on several versions of
+each detector scene: the phone's own JPEG, my pipeline's output, a minimally processed raw path (black
+level, shading, white balance, demosaic and nothing else), and my pipeline with one display stage left
+out. Detections above one fixed confidence threshold are kept and compared.
+
+None of these is ground truth (the assignment says so). Two references are used, for different questions:
+  phone JPEG     how far my output agrees with a tuned commercial ISP, box for box (same class, IoU > 0.5)
+  hand labels    which COCO classes are actually in each scene (misc/detector_scenes.csv, `objects`):
+                 the fraction of them found is a weak ground truth of presence, independent of any ISP
+
+Images are oriented to the JPEG's displayed orientation (find_rotation) and shrunk so the long side is
+DETECT_LONG_SIDE before detection, the same for every version: Faster R-CNN resizes its input to an
+800-px short side internally, so detail beyond that never reaches it, and the smaller copy saves memory.
+
+Assignment text paraphrased from Prof. James McNames' Project 2 assignment, Part C. The COCO class list
+is in my_library.coco. Written with help from Claude (Anthropic).
+"""
+import cv2
+import numpy as np
+import pandas as pd
+import torch
+
+import my_library.coco as coco
+
+try:                                     # torchvision is in the learning group
+    from torchvision.models.detection import FasterRCNN_ResNet50_FPN_V2_Weights, fasterrcnn_resnet50_fpn_v2
+except ImportError:                      # pragma: no cover
+    fasterrcnn_resnet50_fpn_v2 = FasterRCNN_ResNet50_FPN_V2_Weights = None
+
+MODEL_NAME = "torchvision fasterrcnn_resnet50_fpn_v2 (COCO, DEFAULT weights)"
+THRESHOLD = 0.5          # one fixed confidence threshold for every version (Q5)
+MATCH_IOU = 0.5          # a detection matches another if same class and IoU above this
+DETECT_LONG_SIDE = 1344  # px; >= what Faster R-CNN keeps after its own 800-px resize
+COLUMNS = ["label", "name", "score", "x0", "y0", "x1", "y1"]
+
+
+# ---------------------------------------------------------------------------
+# Running the detector
+# ---------------------------------------------------------------------------
+
+def load_detector(device="cpu"):
+    """The pretrained Faster R-CNN on `device`, in eval mode, and its category names.
+
+    Weights download on first use (~170 MB). Its low internal score cut (0.05) is kept so that the fixed
+    THRESHOLD is applied in one visible place (detect). The category list must equal coco.CATEGORIES
+    (the hand labels are checked against that list), and that is asserted here.
+    """
+    if fasterrcnn_resnet50_fpn_v2 is None:
+        raise ImportError("torchvision is needed for the detector: run `uv sync --group learning`")
+    weights = FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT
+    cats = list(weights.meta["categories"])
+    assert cats == coco.CATEGORIES, "the detector's classes differ from my_library.coco.CATEGORIES"
+    model = fasterrcnn_resnet50_fpn_v2(weights=weights).eval()
+    return model.to(device), cats
+
+
+def detect(model, img, device="cpu", threshold=THRESHOLD):
+    """Detections in one RGB image (H, W, 3) in [0, 1], above `threshold`, as a DataFrame.
+
+    torchvision's detectors take a list of (3, H, W) float tensors in [0, 1] and normalize them
+    themselves. If an operation is missing on the GPU backend (some detection ops on older MPS), the
+    call is repeated on the CPU and the model stays there.
+
+    Returns
+    -------
+    DataFrame with COLUMNS: label (torchvision COCO id 1-90), name, score, box x0 y0 x1 y1 (pixels).
+    """
+    x = torch.from_numpy(np.ascontiguousarray(np.clip(img, 0, 1).transpose(2, 0, 1), np.float32))
+    try:
+        with torch.no_grad():
+            out = model([x.to(device)])[0]
+    except (RuntimeError, NotImplementedError):
+        model.to("cpu")
+        with torch.no_grad():
+            out = model([x])[0]
+    keep = out["scores"] >= threshold
+    boxes = out["boxes"][keep].cpu().numpy().reshape(-1, 4)
+    labels = out["labels"][keep].cpu().numpy().astype(int)
+    df = pd.DataFrame({"label": labels, "name": [coco.CATEGORIES[i] for i in labels],
+                       "score": out["scores"][keep].cpu().numpy().astype(float)})
+    df[["x0", "y0", "x1", "y1"]] = boxes if len(boxes) else np.empty((0, 4))
+    return df[COLUMNS]
+
+
+def model_device(model):
+    """Where the model's weights are now (detect may have moved it to the CPU)."""
+    return str(next(model.parameters()).device)
+
+
+# ---------------------------------------------------------------------------
+# Getting the versions into one frame of reference
+# ---------------------------------------------------------------------------
+
+def read_jpeg(path):
+    """The phone's JPEG as RGB float32 in [0, 1], rotated as it displays (cv2 applies the EXIF orientation)."""
+    bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise FileNotFoundError(path)
+    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+
+
+def shrink(img, long_side=DETECT_LONG_SIDE):
+    """Area-average resize so the longer side is long_side (never enlarges)."""
+    h, w = img.shape[:2]
+    s = long_side / max(h, w)
+    if s >= 1:
+        return np.asarray(img, np.float32)
+    return cv2.resize(np.asarray(img, np.float32), (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
+
+
+def find_rotation(img, ref, size=96):
+    """Quarter turns k (np.rot90(img, k)) that make img look most like ref.
+
+    The raw file is in sensor orientation; the phone's JPEG is shown upright, so a portrait shot needs a
+    quarter turn. Both are reduced to gray, size x size, and each k whose aspect ratio fits ref's within
+    10% is scored by the correlation of their mean-removed values; the best k wins. Display images of the
+    same scene correlate strongly even with different tone curves.
+
+    Returns
+    -------
+    (k, correlation) : int in 0..3 and the winning correlation (low = suspicious match).
+    """
+    gray = lambda a: cv2.resize(np.asarray(a, np.float32).mean(-1), (size, size), interpolation=cv2.INTER_AREA).ravel()
+    r = gray(ref)
+    r = r - r.mean()
+    best = (0, -np.inf)
+    ar = ref.shape[1] / ref.shape[0]
+    for k in range(4):
+        cand = np.rot90(img, k)
+        if abs(cand.shape[1] / cand.shape[0] / ar - 1) > 0.10:
+            continue
+        g = gray(cand)
+        g = g - g.mean()
+        c = float(g @ r / (np.linalg.norm(g) * np.linalg.norm(r) + 1e-12))
+        if c > best[1]:
+            best = (k, c)
+    return best
+
+
+def to_reference_frame(img, k, shape):
+    """Rotate by k quarter turns and resize to `shape` (h, w): the frame the phone JPEG is detected in."""
+    rot = np.ascontiguousarray(np.rot90(img, k))
+    if rot.shape[:2] == tuple(shape):
+        return rot
+    return cv2.resize(rot, (shape[1], shape[0]), interpolation=cv2.INTER_AREA)
+
+
+# ---------------------------------------------------------------------------
+# Comparing detections
+# ---------------------------------------------------------------------------
+
+def iou_matrix(a, b):
+    """Intersection over union of every box in a (n, 4) with every box in b (m, 4), as x0 y0 x1 y1.
+
+    IoU = area(A and B) / (area(A) + area(B) - area(A and B)). Same convention as torchvision.ops.box_iou
+    (continuous coordinates, no +1), which tests/test_detector.py checks it against.
+    """
+    a, b = np.asarray(a, float).reshape(-1, 4), np.asarray(b, float).reshape(-1, 4)
+    lt = np.maximum(a[:, None, :2], b[None, :, :2])
+    rb = np.minimum(a[:, None, 2:], b[None, :, 2:])
+    inter = np.prod(np.clip(rb - lt, 0, None), axis=2)
+    area = lambda x: (x[:, 2] - x[:, 0]) * (x[:, 3] - x[:, 1])
+    union = area(a)[:, None] + area(b)[None, :] - inter
+    return np.where(union > 0, inter / np.where(union > 0, union, 1), 0.0)
+
+
+def match_count(a, b, iou=MATCH_IOU):
+    """Number of one-to-one matches between two detection sets: same class and IoU > `iou`.
+
+    Greedy in descending score of `a` (as COCO evaluation matches detections): each detection of a takes
+    the unmatched detection of b of the same class with the highest IoU, if that IoU exceeds the limit.
+    """
+    if len(a) == 0 or len(b) == 0:
+        return 0
+    m = iou_matrix(a[["x0", "y0", "x1", "y1"]].to_numpy(), b[["x0", "y0", "x1", "y1"]].to_numpy())
+    m[a["label"].to_numpy()[:, None] != b["label"].to_numpy()[None, :]] = 0.0
+    taken, n = np.zeros(len(b), bool), 0
+    for i in np.argsort(-a["score"].to_numpy(), kind="stable"):
+        row = np.where(taken, 0.0, m[i])
+        j = int(np.argmax(row))
+        if row[j] > iou:
+            taken[j], n = True, n + 1
+    return n
+
+
+def agreement(a, b, iou=MATCH_IOU):
+    """Symmetric agreement of two detection sets: 2 x matches / (n_a + n_b) (the Dice / F1 score).
+
+    1 = the same objects, same classes, boxes overlapping by more than `iou`; 0 = nothing in common.
+    NaN when neither found anything (there is nothing to agree on), so such a scene is left out of the
+    mean rather than counted as perfect agreement.
+    """
+    if len(a) + len(b) == 0:
+        return float("nan")
+    return 2 * match_count(a, b, iou) / (len(a) + len(b))
+
+
+def labels_found(dets, objects_text):
+    """Fraction of the hand-labeled COCO classes in a scene that the detections include (any box).
+
+    NaN when the scene has no labels. Classes are compared by name; labels are parsed (and validated) by
+    coco.parse_objects.
+    """
+    want = set(coco.parse_objects(objects_text))
+    if not want:
+        return float("nan")
+    return len(want & set(dets["name"])) / len(want)
+
+
+def scene_mean_se(values):
+    """Mean over scenes and its standard error (sd / sqrt(n)), NaNs left out; se is NaN below 2 scenes."""
+    v = pd.Series(values, dtype=float).dropna()
+    if v.empty:
+        return float("nan"), float("nan")
+    return float(v.mean()), float(v.std(ddof=1) / np.sqrt(len(v))) if len(v) > 1 else float("nan")
+
+
+def confidence_mean_se(dets):
+    """Mean confidence over all detections, with a standard error clustered by scene.
+
+    Detections in one scene are not independent (same lighting, same noise, often the same object found
+    twice), so the uncertainty is the standard error of the per-scene means, not of the detections.
+    dets: DataFrame with columns scene and score.
+    """
+    if dets.empty:
+        return float("nan"), float("nan")
+    per_scene = dets.groupby("scene")["score"].mean()
+    se = float(per_scene.std(ddof=1) / np.sqrt(len(per_scene))) if len(per_scene) > 1 else float("nan")
+    return float(dets["score"].mean()), se

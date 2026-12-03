@@ -129,3 +129,33 @@ def loss_figure(losses, floor, path, title, window=50):
     fig.tight_layout()
     fig.savefig(path, dpi=130)
     plt.close(fig)
+
+
+def detection_figure(image_dir, dets, scenes, versions, path, max_boxes=12):
+    """Rows = scenes, columns = versions: the shrunken images Part C detected on, with their boxes.
+
+    Each box is labeled with its class and score. Images are read from image_dir/<scene>_<version>.jpg
+    (version with spaces as underscores), as run_part_c saves them.
+    """
+    scenes = list(scenes)
+    if not scenes:
+        return
+    fig, axes = plt.subplots(len(scenes), len(versions), figsize=(4.2 * len(versions), 3.3 * len(scenes)),
+                             squeeze=False)
+    for r, stem in enumerate(scenes):
+        for c, v in enumerate(versions):
+            ax = axes[r, c]
+            ax.axis("off")
+            f = Path(image_dir) / f"{stem}_{v.replace(' ', '_')}.jpg"
+            if not f.exists():
+                continue
+            ax.imshow(cv2.cvtColor(cv2.imread(str(f)), cv2.COLOR_BGR2RGB))
+            d = dets[(dets.scene == stem) & (dets.version == v)].sort_values("score", ascending=False).head(max_boxes)
+            for b in d.itertuples():
+                ax.add_patch(plt.Rectangle((b.x0, b.y0), b.x1 - b.x0, b.y1 - b.y0, fill=False, color="yellow", lw=1.2))
+                ax.text(b.x0, b.y0, f"{b.name} {b.score:.2f}", color="black", fontsize=6,
+                        bbox=dict(facecolor="yellow", alpha=0.8, pad=0.5, lw=0))
+            ax.set_title(f"{stem}: {v} ({int(((dets.scene == stem) & (dets.version == v)).sum())} detections)", fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)

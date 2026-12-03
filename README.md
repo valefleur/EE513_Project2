@@ -11,6 +11,8 @@ uv run python project2.py --data full    # the full capture set in images/ (not 
 uv run python project2.py --data full --calibrate   # dark frames, flat fields, PTC -> calibration/ (committed)
 uv run python project2.py --data full --part-b      # train the DnCNN (minutes) -> models/ (committed), score it
 uv run python project2.py --part-b                  # sample run: loads models/dncnn_bayer_vst.pt if present
+uv run python project2.py --data full --part-c      # ONNX + MPS latency, full-frame timing, detector on 20 scenes
+uv run python project2.py --part-c                  # sample run: the committed frame APC_0689
 uv run pytest                            # the test suite; synthetic data, no images needed
 ```
 

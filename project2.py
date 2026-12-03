@@ -42,6 +42,7 @@ Written with help from Claude (Anthropic).
 import argparse
 import functools
 import resource
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -54,12 +55,14 @@ import my_library.calibration as cal
 import my_library.crop_figures as cf
 import my_library.demosaic as dm
 import my_library.denoiser as dn
+import my_library.detector as det
 import my_library.image_metadata as meta
 import my_library.isp as isp
 import my_library.isp_figures as ifig
 import my_library.learned as lrn
 import my_library.latex_formatter as lf
 import my_library.metrics as mt
+import my_library.onnx_export as ox
 import my_library.noise_iso as nx
 import my_library.report as report
 import my_library.results as res
@@ -956,6 +959,38 @@ def run_part_a(args):
     return entries
 
 
+def scene_lighting(stem):
+    """A detector scene's lighting label from misc/detector_scenes.csv (STILL_LIFE_LIGHTING if unknown)."""
+    scenes = pd.read_csv(SCENE_TABLE, dtype=str, keep_default_na=False).set_index("stem")
+    label = scenes.loc[stem, "lighting"] if stem in scenes.index else ""
+    return label if label in cal.LIGHTING_ROUNDS else STILL_LIFE_LIGHTING
+
+
+def scene_calibration(args, calib, stem, planes, iso):
+    """Pipeline constants for one full-frame photograph (no burst): Part A's full-frame run and Part C.
+
+    Black level and defects of the nearest calibrated ISO, the full-frame shading map, white balance
+    and color matrix of the scene's lighting label, and a noise model from the frame itself
+    (dm.estimate_noise_model: each green site against its diagonal neighbors cancels the scene).
+
+    Returns (cal dict for isp.run_pipeline, lighting label, noise-model dict).
+    """
+    lighting = scene_lighting(stem)
+    black4, _ = cal.black_levels(calib, iso, args.black_level)
+    shading = None
+    if "shading" in calib:
+        shading = cal.expand_shading(calib["shading"], tuple(calib["shading_info"]["full_plane_shape"]),
+                                     (0, 0), planes.shape[1:])
+    lin = isp.subtract_black(planes, black4, args.saturation)
+    model = dm.estimate_noise_model(bu.planes_to_mosaic(lin))
+    M, _, _ = cal.color_matrix(lighting)
+    c = {"black": black4, "saturation": args.saturation, "defects": cal.local_defects(calib, (0, 0), planes.shape[1:], iso),
+         "shading": shading, "wb_gains": cal.white_balance_gains(lighting)[0], "A": cal.camera_to_srgb(M),
+         "noise": (model["a"], max(model["b"], 0.0)), "exposure": None,
+         "sharpen": (isp.SHARPEN_SIGMA, isp.SHARPEN_AMOUNT)}
+    return c, lighting, model
+
+
 def full_frame_demo(args, calib, out_dir, data):
     """The correct pipeline on the committed detector frame at full resolution, timed per stage.
 
@@ -967,22 +1002,9 @@ def full_frame_demo(args, calib, out_dir, data):
     if not raw.exists():
         print(f"    (no {report.rel(raw)}; full-frame run skipped)")
         return None
-    scenes = pd.read_csv(SCENE_TABLE, dtype=str, keep_default_na=False).set_index("stem")
-    lighting = scenes.loc[raw.stem, "lighting"] if raw.stem in scenes.index and scenes.loc[raw.stem, "lighting"] in \
-        cal.LIGHTING_ROUNDS else STILL_LIFE_LIGHTING
     planes, _ = bu.load_rggb_planes_dn(raw)
     iso = int(meta.raw_metadata(raw).iso)
-    black4, _ = cal.black_levels(calib, iso, args.black_level)
-    shading = None
-    if "shading" in calib:
-        shading = cal.expand_shading(calib["shading"], tuple(calib["shading_info"]["full_plane_shape"]),
-                                     (0, 0), planes.shape[1:])
-    lin = isp.subtract_black(planes, black4, args.saturation)
-    model = dm.estimate_noise_model(bu.planes_to_mosaic(lin))
-    M, _, _ = cal.color_matrix(lighting)
-    c = {"black": black4, "saturation": args.saturation, "defects": cal.local_defects(calib, (0, 0), planes.shape[1:], iso),
-         "shading": shading, "wb_gains": cal.white_balance_gains(lighting)[0], "A": cal.camera_to_srgb(M),
-         "noise": (model["a"], model["b"]), "exposure": None, "sharpen": (isp.SHARPEN_SIGMA, isp.SHARPEN_AMOUNT)}
+    c, lighting, model = scene_calibration(args, calib, raw.stem, planes, iso)
     out, info = isp.run_pipeline(planes, c)
     name = f"partA_full_frame_{raw.stem}.jpg"
     ifig.save_display(out, out_dir / name)
@@ -1358,8 +1380,360 @@ def failure_figures(kept, iso, out_dir, data):
 
 
 # =============================================================================
-# Part C: placeholders until each is implemented
+# Part C: deployment (ONNX latency, end-to-end time) and what a machine needs (detector)
 # =============================================================================
+
+DETECTOR_VERSIONS = ("phone JPEG", "my ISP", "raw minimal", "no sharpening", "no tone curve", "no color matrix",
+                     "no denoising")
+STAGE_REMOVED = {"no sharpening": "sharpening", "no tone curve": "sRGB tone curve",
+                 "no color matrix": "color matrix", "no denoising": "denoising"}
+
+
+def learned_stage_latency(args, net, planes_lin, a, b, device, out_dir):
+    """Export the Part B DnCNN to ONNX and time it on one full frame's four planes.
+
+    Input: the frame's stabilized planes (learned.stabilize), the exact tensor the network sees in the
+    pipeline. CPU: onnxruntime (ox.time_session). GPU: the same trained network in PyTorch on MPS or CUDA
+    (ox.time_torch, synchronized), because onnxruntime has no Apple-GPU provider of its own; onnxruntime's
+    CoreML provider is also timed when this onnxruntime has it. Every timing discards its first run.
+    The export is checked against PyTorch on a 256 x 256 crop (float32 rounding, ox.compare_with_pytorch).
+
+    Returns (DataFrame of timings, dict of export facts).
+    """
+    u = lrn.stabilize(planes_lin, a, b)[0]
+    onnx_path = out_dir / "partC_dncnn_bayer_vst.onnx"
+    desc = ox.export_denoiser(net, str(onnx_path), example_hw=(64, 64))
+    if args.data == "full":
+        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(onnx_path, MODEL_PATH.with_suffix(".onnx"))
+    session = ox.load_session(str(onnx_path))
+    cmp = ox.compare_with_pytorch(net, session, u[:, :256, :256])
+    rows = []
+    secs, warm = ox.time_session(session, u, runs=args.latency_runs, warmup=1)
+    rows.append({"engine": "onnxruntime", "device": "cpu", "provider": session.get_providers()[0],
+                 "mean_ms": 1e3 * secs.mean(), "sd_ms": 1e3 * secs.std(ddof=1), "first_ms": 1e3 * warm[0], "runs": len(secs)})
+    if ox.ort is not None and "CoreMLExecutionProvider" in ox.ort.get_available_providers():
+        try:
+            cm = ox.load_session(str(onnx_path), providers=("CoreMLExecutionProvider", "CPUExecutionProvider"))
+            secs, warm = ox.time_session(cm, u, runs=args.latency_runs, warmup=1)
+            rows.append({"engine": "onnxruntime", "device": "coreml", "provider": cm.get_providers()[0],
+                         "mean_ms": 1e3 * secs.mean(), "sd_ms": 1e3 * secs.std(ddof=1), "first_ms": 1e3 * warm[0],
+                         "runs": len(secs)})
+        except Exception as err:                                      # the provider is optional
+            print(f"    onnxruntime CoreML provider unavailable for this model ({type(err).__name__}); skipped")
+    if device != "cpu":
+        secs, warm = ox.time_torch(net, u, device, runs=args.latency_runs, warmup=1)
+        rows.append({"engine": "pytorch", "device": device, "provider": ox.gpu_name(device),
+                     "mean_ms": 1e3 * secs.mean(), "sd_ms": 1e3 * secs.std(ddof=1), "first_ms": 1e3 * warm[0],
+                     "runs": len(secs)})
+    lat = pd.DataFrame(rows)
+    lat.to_csv(out_dir / "partC_learned_latency.csv", index=False)
+    return lat, {"onnx": desc, "compare": cmp, "shape": u.shape, "path": onnx_path,
+                 "hardware": ox.hardware_description(session)}
+
+
+def detector_versions(planes, c, k_long=det.DETECT_LONG_SIDE):
+    """Every version of one scene that the detector sees (except the phone's), shrunk, plus stage times.
+
+    The expensive part (black level through demosaicing) runs twice, with and without the denoiser; the
+    display stages are then applied to those two linear images in every combination, with the exposure
+    of the full pipeline shared, so a version differs from "my ISP" only by the stage it leaves out.
+    "raw minimal" is the assignment's minimal path: black level, shading, white balance, demosaic and
+    nothing else (linear, clipped to [0, 1], no exposure). The times of the full pipeline are kept per
+    stage (end-to-end latency). Each version is shrunk as soon as it exists, so only two full-resolution
+    linear images are held at once.
+
+    Returns (dict version -> (h, w, 3) image, dict stage -> seconds).
+    """
+    linear_stages = ("black", "defects", "shading", "wb", "denoise", "demosaic")
+    _, info = isp.run_pipeline(planes, c, linear_stages, keep=True)
+    lin, times = info["stages"]["demosaic"], dict(info["times"])
+    del info
+    _, info = isp.run_pipeline(planes, c, isp.without(linear_stages, "denoise"), keep=True)
+    lin_raw = info["stages"]["demosaic"]
+    del info
+    sigma, amount = c["sharpen"]
+    t0 = time.perf_counter()
+    col = isp.color_correct(lin, c["A"])
+    times["color"] = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    e = isp.exposure_for(col)
+    tone = isp.tone_curve(col, e)
+    times["tone"] = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    mine = isp.unsharp(tone, sigma, amount)
+    times["sharpen"] = time.perf_counter() - t0
+    out = {"my ISP": det.shrink(mine, k_long), "no sharpening": det.shrink(tone, k_long),
+           "no tone curve": det.shrink(np.clip(col * e, 0, 1), k_long)}
+    del mine, tone, col
+    out["no color matrix"] = det.shrink(isp.unsharp(isp.tone_curve(lin, e), sigma, amount), k_long)
+    del lin
+    out["no denoising"] = det.shrink(isp.unsharp(isp.tone_curve(isp.color_correct(lin_raw, c["A"]), e), sigma, amount), k_long)
+    out["raw minimal"] = det.shrink(np.clip(lin_raw, 0, 1), k_long)
+    return out, times
+
+
+def detector_scene_list(args):
+    """(stem, raw path, jpeg path, iso, objects, hard) of every scene to run: the scene table's `use = y`
+    rows (full data) or the committed detector frame (sample)."""
+    table = pd.read_csv(SCENE_TABLE, dtype=str, keep_default_na=False).set_index("stem")
+    if args.data == "sample":
+        raws = [Path(args.sample_scene)] if Path(args.sample_scene).exists() else []
+    else:
+        used = table[table["use"] == "y"]
+        raws = [Path(args.detector_scenes) / f for f in used["raw_file"]]
+    out = []
+    for raw in raws:
+        row = table.loc[raw.stem] if raw.stem in table.index else {"objects": "", "hard": ""}
+        out.append({"stem": raw.stem, "raw": raw, "jpeg": sd.find_jpeg(raw), "objects": row["objects"], "hard": row["hard"]})
+    return out
+
+
+def run_part_c(args):
+    """Part C: the learned stage deployed through ONNX, the whole pipeline's time, and the detector.
+
+    1. Latency: the Part B model exported to ONNX and timed on one full frame's planes (CPU via
+       onnxruntime; GPU via PyTorch on MPS or CUDA), mean and sd over repeated runs, first run discarded.
+    2. Per detector scene (full resolution): my pipeline (Part A order; the denoiser is the Part B DnCNN,
+       or NLM with --partc-denoiser nlm), timed per stage; the versions of detector_versions; the phone's
+       JPEG. Every version is detected at one fixed threshold. Results are saved after every scene and
+       reused on a rerun (--recompute to redo), so an interrupted run loses at most one scene.
+    3. Summary per version: detections, mean confidence, agreement with the phone JPEG, hand-labeled
+       classes found; and per display stage, whether removing it helps or hurts the detector (paired over
+       scenes).
+    """
+    announce(args, "Part C")
+    data = "committed full frame" if args.data == "sample" else "full frames"     # Part C never uses the crop
+    out_dir = args.output / "partC"
+    (out_dir / "images").mkdir(parents=True, exist_ok=True)
+    calib = cal.load_calibration()
+    device, checks = dn.pick_device()
+    scenes = detector_scene_list(args)
+    if not scenes:
+        print(f"  no detector scenes found (sample: {report.rel(args.sample_scene)}); Part C skipped")
+        return {}
+
+    # ---- the learned stage: model, ONNX export, latency on one full frame ----
+    net, c_denoiser = None, None
+    if Path(args.model).exists():
+        net, _ = lrn.load_model(args.model)
+    else:
+        print(f"  {report.rel(args.model)} not found: run Part B first; the pipeline uses NLM and the learned "
+              "stage is not timed")
+    first = scenes[0]
+    planes0, _ = bu.load_rggb_planes_dn(first["raw"])
+    iso0 = int(meta.raw_metadata(first["raw"]).iso)
+    c0, _, model0 = scene_calibration(args, calib, first["stem"], planes0, iso0)
+    entries = {}
+    report.banner("PART", "C", f"deployment: the learned stage through ONNX ({data})")
+    if net is not None:
+        lin0 = isp.subtract_black(planes0, c0["black"], args.saturation)
+        lat, info = learned_stage_latency(args, net, lin0, model0["a"], max(model0["b"], 0.0), device, out_dir)
+        cmpr, o = info["compare"], info["onnx"]
+        _, h, w = info["shape"]
+        report.say(f"exported {report.rel(info['path'])}: opset {o['opset']}, {o['nodes']} nodes, {o['size_kb']:.0f} KB, "
+                   f"input {o['input'][1]}; max |onnxruntime - PyTorch| = {cmpr['ort_vs_torch32']:.1e} on a "
+                   f"256 x 256 crop (float32's own rounding there: {cmpr['torch32_vs_torch64']:.1e})", indent=4, hang=4)
+        report.table(["engine", "device", "mean [ms]", "sd [ms]", "first [ms]", "runs"],
+                     [[r.engine, r.device, f"{r.mean_ms:.1f}", f"{r.sd_ms:.1f}", f"{r.first_ms:.1f}", f"{r.runs}"]
+                      for r in lat.itertuples()], left=(0, 1))
+        hw = info["hardware"]
+        report.say(f"Input: 4 Bayer planes of {w} x {h} (a {2 * w} x {2 * h} px frame, {first['stem']}); first run "
+                   f"discarded. CPU: {hw['cpu']}, {hw['logical_cores']} logical cores, onnxruntime {hw['onnxruntime']}.",
+                   indent=4, hang=4)
+        cpu = lat[lat.device == "cpu"].iloc[0]
+        gpu = lat[lat.engine == "pytorch"]
+        entries.update({"export_format": "ONNX", "latency_image_size_px": [int(2 * w), int(2 * h)],
+                        "latency_learned_stage_cpu_ms": res.pair(round(cpu.mean_ms, 2), round(cpu.sd_ms, 2)),
+                        "latency_learned_stage_gpu_ms": res.pair(round(gpu.iloc[0].mean_ms, 2), round(gpu.iloc[0].sd_ms, 2))
+                        if len(gpu) else None,
+                        "gpu_device": gpu.iloc[0].provider if len(gpu) else None})
+        if args.partc_denoiser == "dncnn":
+            c_denoiser = functools.partial(lrn.learned_denoise_planes, net=net, device=device)
+    denoiser_name = "DnCNN (Part B)" if net is not None and args.partc_denoiser == "dncnn" else "NLM (Part A)"
+    del planes0
+
+    # ---- every scene: pipeline versions, timing, detections (saved per scene) ----
+    det_csv, info_csv = out_dir / "partC_detections.csv", out_dir / "partC_scenes.csv"
+    old_det = pd.read_csv(det_csv) if det_csv.exists() and not args.recompute else pd.DataFrame(columns=["scene"])
+    old_info = pd.read_csv(info_csv) if info_csv.exists() and not args.recompute else pd.DataFrame(columns=["scene"])
+    detector, cats = det.load_detector(device)
+    report.banner("PART", "C", f"{len(scenes)} detector scene(s), {denoiser_name} in my pipeline, threshold "
+                               f"{args.det_threshold} ({data})")
+    all_det, all_info = [], []
+    for s in scenes:
+        cached = old_info[(old_info.scene == s["stem"])]
+        if len(cached) and cached.iloc[0].get("denoiser") == denoiser_name and \
+                float(cached.iloc[0].get("threshold", -1)) == args.det_threshold:
+            all_info.append(cached.iloc[0].to_dict())
+            all_det.append(old_det[old_det.scene == s["stem"]])
+            print(f"    {s['stem']}: cached (--recompute to redo)")
+            continue
+        if s["jpeg"] is None:
+            print(f"    {s['stem']}: no JPEG next to the raw file; skipped")
+            continue
+        planes, _ = bu.load_rggb_planes_dn(s["raw"])
+        iso = int(meta.raw_metadata(s["raw"]).iso)
+        c, lighting, _ = scene_calibration(args, calib, s["stem"], planes, iso)
+        if denoiser_name.startswith("DnCNN"):
+            c["denoiser"] = c_denoiser
+        versions, times = detector_versions(planes, c)
+        del planes
+        phone = det.shrink(det.read_jpeg(s["jpeg"]))
+        k, corr = det.find_rotation(versions["my ISP"], phone)
+        versions = {v: det.to_reference_frame(img, k, phone.shape[:2]) for v, img in versions.items()}
+        versions["phone JPEG"] = phone
+        rows = []
+        for v in DETECTOR_VERSIONS:
+            d = det.detect(detector, versions[v], device, args.det_threshold)
+            rows.append(d.assign(scene=s["stem"], version=v))
+        for v in ("phone JPEG", "my ISP", "raw minimal"):
+            ifig.save_display(versions[v], out_dir / "images" / f"{s['stem']}_{v.replace(' ', '_')}.jpg")
+        total = sum(times.values())
+        slow = max(times, key=times.get)
+        info = {"scene": s["stem"], "iso": iso, "lighting": lighting, "hard": s["hard"], "objects": s["objects"],
+                "rotation_quarter_turns": k, "orientation_correlation": corr, "denoiser": denoiser_name,
+                "threshold": args.det_threshold, "pipeline_s": total, "slowest_stage": slow,
+                "slowest_fraction": times[slow] / total, **{f"t_{n}": t for n, t in times.items()}}
+        all_info.append(info)
+        all_det.append(pd.concat(rows, ignore_index=True))
+        pd.DataFrame(all_info).to_csv(info_csv, index=False)                    # saved after every scene
+        pd.concat(all_det, ignore_index=True).to_csv(det_csv, index=False)
+        n = {v: int((all_det[-1].version == v).sum()) for v in ("phone JPEG", "my ISP", "raw minimal")}
+        print(f"    {s['stem']}: ISO {iso}, {lighting}, pipeline {total:.1f} s (slowest: {slow}); detections "
+              f"phone {n['phone JPEG']}, mine {n['my ISP']}, raw {n['raw minimal']}"
+              + ("" if corr > 0.5 else f"; WARNING orientation match only {corr:.2f}"))
+    info = pd.DataFrame(all_info)
+    dets = pd.concat(all_det, ignore_index=True) if all_det else pd.DataFrame(columns=det.COLUMNS + ["scene", "version"])
+    entries.update(detector_summary(args, info, dets, out_dir, data, denoiser_name))
+    return entries
+
+
+def verdict(diff, se):
+    """'helps' if with-minus-without is more than 2 se above 0, 'hurts' if more than 2 se below, else 'neutral'."""
+    if np.isnan(diff) or np.isnan(se):
+        return "n/a"
+    return "helps" if diff > 2 * se else "hurts" if diff < -2 * se else "neutral"
+
+
+def detector_summary(args, info, dets, out_dir, data, denoiser_name):
+    """Tables, LaTeX, figure and results2.json entries from the per-scene detections and timings."""
+    pd.DataFrame(info).to_csv(out_dir / "partC_scenes.csv", index=False)
+    stems = list(info.scene)
+    objects = dict(zip(info.scene, info.objects.fillna("")))
+    per_scene = []
+    for stem in stems:
+        d = dets[dets.scene == stem]
+        phone = d[d.version == "phone JPEG"]
+        for v in DETECTOR_VERSIONS:
+            dv = d[d.version == v]
+            per_scene.append({"scene": stem, "version": v, "detections": len(dv),
+                              "agreement": float("nan") if v == "phone JPEG" else det.agreement(dv, phone, args.det_iou),
+                              "labels_found": det.labels_found(dv, objects[stem])})
+    per_scene = pd.DataFrame(per_scene)
+    per_scene.to_csv(out_dir / "partC_per_scene.csv", index=False)
+
+    # ---- timing ----
+    t_cols = [col for col in info.columns if col.startswith("t_")]
+    share = (info[t_cols].div(info.pipeline_s, axis=0)).mean().sort_values(ascending=False)
+    slowest = share.index[0][2:]
+    frac = info[f"t_{slowest}"] / info.pipeline_s
+    report.banner("DELIVERABLE", "C", f"end-to-end time of my pipeline, {len(info)} full frame(s) ({data})")
+    report.table(["stage", "mean [s]", "share"],
+                 [[col[2:], f"{info[col].mean():.2f}", f"{100 * share[col]:.0f}%"] for col in share.index]
+                 + [["total", f"{info.pipeline_s.mean():.2f}", "100%"]], left=(0,))
+    sd_total = info.pipeline_s.std(ddof=1) if len(info) > 1 else float("nan")
+    spread = "" if np.isnan(sd_total) else f" ± {sd_total:.2f}"
+    report.say(f"Per 12 MP frame, {denoiser_name}; total {info.pipeline_s.mean():.2f}{spread} s"
+               f"{'' if np.isnan(sd_total) else ' (sd over frames)'}. Slowest stage: {slowest} ({100 * frac.mean():.0f}%). The phone "
+               f"does this in a few milliseconds on dedicated ISP hardware.", indent=4, hang=4)
+
+    # ---- detector, per version ----
+    rows, latex_rows = [], []
+    for v in DETECTOR_VERSIONS:
+        ps = per_scene[per_scene.version == v]
+        dv = dets[dets.version == v]
+        conf, conf_se = det.confidence_mean_se(dv)
+        agr, agr_se = det.scene_mean_se(ps.agreement)
+        lab, lab_se = det.scene_mean_se(ps.labels_found)
+        rows.append({"version": v, "detections": len(dv), "confidence": conf, "confidence_se": conf_se,
+                     "agreement": agr, "agreement_se": agr_se, "labels_found": lab, "labels_found_se": lab_se})
+    summ = pd.DataFrame(rows)
+    summ.to_csv(out_dir / "partC_detector_summary.csv", index=False)
+    pm = lambda x, s, d=3: "" if np.isnan(x) else report.pm(x, None if np.isnan(s) else s, d)
+    report.banner("DELIVERABLE", "C", f"detector on {len(stems)} scene(s), {det.MODEL_NAME.split(' (')[0]} ({data})")
+    report.table(["version", "detections", "mean confidence", "agrees w/ phone", "labels found"],
+                 [[r.version, f"{r.detections}", pm(r.confidence, r.confidence_se), pm(r.agreement, r.agreement_se),
+                   pm(r.labels_found, r.labels_found_se, 2)] for r in summ.itertuples()], left=(0,))
+    report.say(f"Threshold {args.det_threshold}. Agreement with the phone JPEG: 2 x matches / (n_mine + n_phone), "
+               f"a match being the same class with IoU > {args.det_iou}, mean ± se over scenes. Labels found: share "
+               f"of the scene's hand-labeled COCO classes detected. Mean confidence: over detections, se by scene.",
+               indent=4, hang=4)
+
+    # ---- which display stages help the detector ----
+    base = per_scene[per_scene.version == "my ISP"].set_index("scene")
+    effect = []
+    for v, stage in STAGE_REMOVED.items():
+        other = per_scene[per_scene.version == v].set_index("scene")
+        rec = {"stage": stage}
+        for m in ("agreement", "labels_found", "detections"):
+            d = (base[m] - other[m]).astype(float)
+            rec[m], rec[f"{m}_se"] = det.scene_mean_se(d)
+        rec["verdict_phone"] = verdict(rec["agreement"], rec["agreement_se"])
+        rec["verdict_labels"] = verdict(rec["labels_found"], rec["labels_found_se"])
+        effect.append(rec)
+    effect = pd.DataFrame(effect)
+    effect.to_csv(out_dir / "partC_stage_effects.csv", index=False)
+    report.table(["stage removed", "agreement: with - w/o", "verdict", "labels: with - w/o", "verdict"],
+                 [[r.stage, pm(r.agreement, r.agreement_se), r.verdict_phone, pm(r.labels_found, r.labels_found_se, 2),
+                   r.verdict_labels] for r in effect.itertuples()], left=(0, 2, 4))
+    report.say("Paired over scenes: my ISP minus my ISP without that stage (the tone curve's removal keeps the "
+               "exposure). helps / hurts: the difference is more than 2 se from 0; otherwise neutral (n/a below 2 "
+               "scenes).", indent=4, hang=4)
+
+    latex = out_dir / "partC_detector.txt"
+    lf.generate_table([list(summ.version), [str(n) for n in summ.detections],
+                       ["" if np.isnan(r.confidence) else lf.latex_pm(r.confidence, r.confidence_se, 3) for r in summ.itertuples()],
+                       ["" if np.isnan(r.agreement) else lf.latex_pm(r.agreement, r.agreement_se, 3) for r in summ.itertuples()],
+                       ["" if np.isnan(r.labels_found) else lf.latex_pm(r.labels_found, r.labels_found_se, 2)
+                        for r in summ.itertuples()]],
+                      ["Version", "Detections", "Mean confidence", "Agreement with phone", "Labeled classes found"],
+                      caption=f"Pretrained detector ({det.MODEL_NAME}) on {len(stems)} scenes at confidence "
+                              f"{args.det_threshold}. Agreement: 2 $\\\\times$ matches / (detections in both), a match "
+                              f"being the same class with IoU $>$ {args.det_iou}; labeled classes found: share of the "
+                              f"scene's hand-labeled COCO classes detected. Uncertainties are standard errors over "
+                              f"scenes (confidence: of per-scene means). No version is ground truth.",
+                      output_path=str(latex), VERBOSE=False, align="lrrrr", label="tab:partC_detector")
+    print(f"    LaTeX: {report.rel(latex)}")
+    print("    tables (CSV): partC_detector_summary.csv, partC_stage_effects.csv, partC_per_scene.csv, "
+          "partC_detections.csv")
+    fig = out_dir / "partC_detections.png"
+    ifig.detection_figure(out_dir / "images", dets, stems[:3], ("phone JPEG", "my ISP", "raw minimal"), fig)
+    print(f"    figure: {report.rel(fig)}")
+
+    s = summ.set_index("version")
+    pair = lambda v, m: res.pair(round(float(s.loc[v, m]), 4), round(float(s.loc[v, f"{m}_se"]), 4)) \
+        if not np.isnan(s.loc[v, m]) and not np.isnan(s.loc[v, f"{m}_se"]) else None
+    return {"latency_full_pipeline_ms": res.pair(round(1e3 * info.pipeline_s.mean(), 1), round(1e3 * sd_total, 1))
+            if not np.isnan(sd_total) else None,
+            "slowest_stage_name": slowest,
+            "slowest_stage_fraction": res.pair(round(float(frac.mean()), 4), round(float(frac.std(ddof=1)), 4))
+            if len(frac) > 1 else None,
+            "detector_model": det.MODEL_NAME, "detector_confidence_threshold": args.det_threshold,
+            "n_detector_scenes": len(stems),
+            "detections_phone_isp": int(s.loc["phone JPEG", "detections"]),
+            "detections_my_isp": int(s.loc["my ISP", "detections"]),
+            "detections_raw_minimal": int(s.loc["raw minimal", "detections"]),
+            "detector_mean_confidence_phone_isp": pair("phone JPEG", "confidence"),
+            "detector_mean_confidence_my_isp": pair("my ISP", "confidence"),
+            "detector_mean_confidence_raw_minimal": pair("raw minimal", "confidence"),
+            "detector_agreement_my_isp_vs_phone": pair("my ISP", "agreement"),
+            "detector_agreement_raw_minimal_vs_phone": pair("raw minimal", "agreement"),
+            "detector_agreement_definition": f"2 x matches / (detections in both images), per scene, mean ± se over "
+                                             f"scenes; a match is the same COCO class with IoU > {args.det_iou}, "
+                                             f"matched greedily by score; scenes where neither image has a detection "
+                                             f"are left out"}
+
 
 def _not_yet(name):
     def run(args):
@@ -1374,7 +1748,7 @@ PARTS = {"calibration": run_calibration,
          "part0": run_part0,
          "part_a": run_part_a,
          "part_b": run_part_b,
-         "part_c": _not_yet("Part C, deployment and detector")}
+         "part_c": run_part_c}
 
 
 def build_parser():
@@ -1433,7 +1807,15 @@ def build_parser():
     pb.add_argument("--train-isos", type=int, nargs="+", default=list(lrn.TRAIN_ISOS),
                     help=f"burst ISOs whose noise models are used in training (default: {' '.join(map(str, lrn.TRAIN_ISOS))})")
     pb.add_argument("--detector-scenes", type=Path, default=DETECTOR_SCENES_DIR,
-                    help=f"folder of the clean training scenes (default: {DETECTOR_SCENES_DIR})")
+                    help=f"folder of the detector scenes: Part B's clean training scenes, Part C's test (default: "
+                         f"{DETECTOR_SCENES_DIR})")
+
+    pc = p.add_argument_group("Part C options")
+    pc.add_argument("--latency-runs", type=int, default=10, help="timed runs of the learned stage (first one extra, discarded)")
+    pc.add_argument("--partc-denoiser", choices=("dncnn", "nlm"), default="dncnn",
+                    help="denoiser in my pipeline for Part C (default: the Part B DnCNN; NLM if no model)")
+    pc.add_argument("--det-threshold", type=float, default=det.THRESHOLD, help=f"detector confidence (default: {det.THRESHOLD})")
+    pc.add_argument("--det-iou", type=float, default=det.MATCH_IOU, help=f"IoU for a match (default: {det.MATCH_IOU})")
     return p
 
 

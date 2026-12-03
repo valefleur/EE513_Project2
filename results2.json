@@ -100,25 +100,55 @@
     0.025
   ],
   "_comment_latency": "Mean over repeated runs with a spread, first run discarded.",
-  "export_format": null,
-  "latency_image_size_px": null,
-  "latency_learned_stage_cpu_ms": null,
-  "latency_learned_stage_gpu_ms": null,
-  "gpu_device": null,
-  "latency_full_pipeline_ms": null,
-  "slowest_stage_name": null,
-  "slowest_stage_fraction": null,
+  "export_format": "ONNX",
+  "latency_image_size_px": [
+    4030,
+    3022
+  ],
+  "latency_learned_stage_cpu_ms": [
+    1145.01,
+    153.94
+  ],
+  "latency_learned_stage_gpu_ms": [
+    192.14,
+    5.2
+  ],
+  "gpu_device": "Apple GPU via PyTorch MPS (Apple M1)",
+  "latency_full_pipeline_ms": [
+    2766.1,
+    223.4
+  ],
+  "slowest_stage_name": "demosaic",
+  "slowest_stage_fraction": [
+    0.4941,
+    0.0361
+  ],
   "_comment_detector": "Three pipelines, same scenes, one fixed confidence threshold. None of these is ground truth; say in the report what you used as reference.",
-  "detector_model": null,
-  "detector_confidence_threshold": null,
-  "n_detector_scenes": null,
-  "detections_phone_isp": null,
-  "detections_my_isp": null,
-  "detections_raw_minimal": null,
-  "detector_mean_confidence_phone_isp": null,
-  "detector_mean_confidence_my_isp": null,
-  "detector_mean_confidence_raw_minimal": null,
-  "detector_agreement_my_isp_vs_phone": null,
-  "detector_agreement_raw_minimal_vs_phone": null,
-  "detector_agreement_definition": null
+  "detector_model": "torchvision fasterrcnn_resnet50_fpn_v2 (COCO, DEFAULT weights)",
+  "detector_confidence_threshold": 0.5,
+  "n_detector_scenes": 20,
+  "detections_phone_isp": 102,
+  "detections_my_isp": 107,
+  "detections_raw_minimal": 55,
+  "detector_mean_confidence_phone_isp": [
+    0.8202,
+    0.0244
+  ],
+  "detector_mean_confidence_my_isp": [
+    0.8316,
+    0.0269
+  ],
+  "detector_mean_confidence_raw_minimal": [
+    0.8683,
+    0.0263
+  ],
+  "detector_agreement_my_isp_vs_phone": [
+    0.4244,
+    0.0811
+  ],
+  "detector_agreement_raw_minimal_vs_phone": [
+    0.3197,
+    0.0847
+  ],
+  "detector_agreement_definition": "2 x matches / (detections in both images), per scene, mean \u00b1 se over scenes; a match is the same COCO class with IoU > 0.5, matched greedily by score; scenes where neither image has a detection are left out"
 }
