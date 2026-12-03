@@ -242,7 +242,7 @@ def test_every_ablation_runs_and_differs_from_the_baseline():
 # End to end: project2.py --part-a on a synthetic committed-style sample
 # ---------------------------------------------------------------------------
 
-def test_part_a_end_to_end_on_a_synthetic_sample(tmp_path, monkeypatch):
+def test_part_a_end_to_end_on_a_synthetic_sample(tmp_path, monkeypatch, capsys):
     """A 16-frame Poisson-Gaussian burst of a textured scene, saved like sample_data/, through
     project2.py --part-a: the ablation table, LaTeX, figures and the three results entries
     appear, and skipping the black level is by far the most expensive change. The committed
@@ -272,3 +272,4 @@ def test_part_a_end_to_end_on_a_synthetic_sample(tmp_path, monkeypatch):
         assert (out / "partA" / name).exists()
     written = json.loads((out / "results2.json").read_text())
     assert written["ablation_stage_1_name"] == "black level" and written["ablation_stage_3_name"] == "sharpening"
+    assert "characters wide" not in capsys.readouterr().err          # every table fits WIDTH

@@ -26,45 +26,79 @@
   "ablation_stage_1_name": "black level",
   "ablation_stage_1_change": "moved after defect correction and lens shading",
   "ablation_stage_1_psnr_cost_db": [
-    17.827,
-    0.602
+    17.777,
+    0.6
   ],
   "ablation_stage_2_name": "white balance",
   "ablation_stage_2_change": "swapped with demosaicing (gains applied to RGB after MHC)",
   "ablation_stage_2_psnr_cost_db": [
-    3.156,
-    0.126
+    3.149,
+    0.125
   ],
   "ablation_stage_3_name": "sharpening",
   "ablation_stage_3_change": "moved first, before black level (unsharp mask per Bayer plane on raw DN)",
   "ablation_stage_3_psnr_cost_db": [
-    0.747,
+    0.738,
     0.037
   ],
   "_comment_denoise": "Ground truth is the averaged burst. Report the residual noise you estimate is left in it.",
-  "denoise_reference": null,
-  "denoise_ground_truth_frames_averaged": null,
-  "denoise_reference_residual_noise_dn": null,
-  "denoise_test_iso": null,
-  "n_denoise_test_pairs": null,
-  "denoise_psnr_noisy_db": null,
-  "denoise_classical_method": null,
-  "denoise_psnr_classical_db": null,
-  "denoise_ssim_classical": null,
-  "denoise_psnr_learned_db": null,
-  "denoise_ssim_learned": null,
-  "perceptual_metric_name": null,
-  "perceptual_classical": null,
-  "perceptual_learned": null,
+  "denoise_reference": "leave-one-out mean of the other 19 aligned frames of a static scene (set3_ISO2000, central 1016 x 1016 px)",
+  "denoise_ground_truth_frames_averaged": 19,
+  "denoise_reference_residual_noise_dn": [
+    5.236,
+    1.17
+  ],
+  "denoise_test_iso": 2000,
+  "n_denoise_test_pairs": 4,
+  "denoise_psnr_noisy_db": [
+    29.4113,
+    0.2172
+  ],
+  "denoise_classical_method": "non-local means on the Bayer planes after a variance-stabilizing transform (OpenCV, h = 2.0 noise sd)",
+  "denoise_psnr_classical_db": [
+    29.5728,
+    0.2276
+  ],
+  "denoise_ssim_classical": [
+    0.906,
+    0.0036
+  ],
+  "denoise_psnr_learned_db": [
+    31.1815,
+    0.181
+  ],
+  "denoise_ssim_learned": [
+    0.9393,
+    0.0016
+  ],
+  "perceptual_metric_name": "LPIPS (AlexNet, torchmetrics), per tile",
+  "perceptual_classical": [
+    0.0509,
+    0.0031
+  ],
+  "perceptual_learned": [
+    0.0362,
+    0.0013
+  ],
   "_comment_model": "The learned stage itself.",
-  "learned_model_architecture": null,
-  "learned_model_parameters": null,
-  "training_pairs_source": null,
-  "n_training_pairs": null,
-  "training_noise_levels_iso": null,
-  "training_loss": null,
-  "conversion_gain_used_dn_per_e": null,
-  "read_noise_used_e": null,
+  "learned_model_architecture": "DnCNN, 6 conv layers (3 x 3), 32 channels, residual; 4 Bayer planes in/out, variance-stabilized input",
+  "learned_model_parameters": 39332,
+  "training_pairs_source": "synthetic: Poisson-Gaussian noise from the per-ISO burst noise model on 19 raw scene(s) that are not the test scene, binned 2 x 2",
+  "n_training_pairs": 48000,
+  "training_noise_levels_iso": [
+    200,
+    1000,
+    2000
+  ],
+  "training_loss": "mean squared error in the variance-stabilized domain",
+  "conversion_gain_used_dn_per_e": [
+    1.792,
+    0.0068
+  ],
+  "read_noise_used_e": [
+    1.287,
+    0.081
+  ],
   "_comment_latency": "Mean over repeated runs with a spread, first run discarded.",
   "export_format": null,
   "latency_image_size_px": null,

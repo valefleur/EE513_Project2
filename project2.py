@@ -40,19 +40,24 @@ averaged burst are Professor McNames' ([Assignment], "Where ground truth comes f
 Written with help from Claude (Anthropic).
 """
 import argparse
+import functools
+import resource
 import sys
+import time
 from pathlib import Path
-
 import numpy as np
 import pandas as pd
+import torch
 
 import my_library.burst as bu
 import my_library.calibration as cal
 import my_library.crop_figures as cf
 import my_library.demosaic as dm
+import my_library.denoiser as dn
 import my_library.image_metadata as meta
 import my_library.isp as isp
 import my_library.isp_figures as ifig
+import my_library.learned as lrn
 import my_library.latex_formatter as lf
 import my_library.metrics as mt
 import my_library.noise_iso as nx
@@ -100,6 +105,14 @@ ABLATION_CROP = 160      # px, the ablation crop figure
 
 # ---- Noise vs. ISO (review R1): every still-life burst, a central crop of each ----
 NOISE_ISO_CROP = 1024    # plane px per side (2048 x 2048 mosaic): ~65k blocks of 8 x 8, ample for the fits
+
+# ---- Part B ----
+PARTB_CROP = 512         # plane px per side (1024 x 1024 mosaic) of each burst kept aligned in memory
+FULL_PLANE_SHAPE = (1511, 2015)   # plane shape of a full iPhone frame (3024 x 4032 BGGR after the RGGB crop)
+PARTB_MARGIN = 8         # px, display image (as Part A)
+PARTB_CROP_FIG = 128     # px, the failure-crop figures
+SAMPLE_TRAIN_STEPS = 400  # a quick demo when no committed model exists; full runs use learned.STEPS
+MODEL_PATH = Path("models/dncnn_bayer_vst.pt")   # committed after a --data full run; sample runs load it
 
 
 def data_label(args):
@@ -894,7 +907,344 @@ def full_frame_demo(args, calib, out_dir, data):
 
 
 # =============================================================================
-# Parts B-C: placeholders until each is implemented
+# Part B: the learned denoiser against non-local means, on real burst pairs
+# =============================================================================
+
+def part_b_sources(args):
+    """The bursts Part B scores: the committed crop (sample) or every still-life set (full),
+    central PARTB_CROP plane pixels, sorted by ISO. Each comes with its plane origin."""
+    if args.data == "sample":
+        return [part0_source(args)]
+    dirs = sorted(d for d in Path(args.still_life_bursts).iterdir() if d.is_dir()) \
+        if Path(args.still_life_bursts).exists() else []
+    if not dirs:
+        raise SystemExit(f"no burst folders under {report.rel(args.still_life_bursts)}")
+    out = []
+    for d in dirs:
+        s = burst_source(d, args, crop=PARTB_CROP)
+        s["origin"] = ((FULL_PLANE_SHAPE[0] - PARTB_CROP) // 2, (FULL_PLANE_SHAPE[1] - PARTB_CROP) // 2)
+        out.append(s)
+    return sorted(out, key=lambda s: s["isos"][0])
+
+
+def clean_training_images(args, calib):
+    """Clean training scenes: the detector-folder raw frames at ISO <= CLEAN_MAX_ISO (full data),
+    or the committed detector frame (sample). Never the still life, which is the test scene.
+
+    Returns (list of (4, h, w) planes, DataFrame of what was used).
+    """
+    if args.data == "sample":
+        paths = [Path(args.sample_scene)]
+    else:
+        scenes = pd.read_csv(SCENE_TABLE, dtype=str, keep_default_na=False)
+        low = scenes[scenes["iso"].astype(float) <= lrn.CLEAN_MAX_ISO]
+        paths = [Path(args.detector_scenes) / f for f in low["raw_file"]]
+    cleans, rows = [], []
+    for p in paths:
+        planes, iso = lrn.clean_planes_from_raw(p, calib, args.saturation, args.black_level)
+        cleans.append(planes)
+        rows.append({"file": p.name, "iso": iso, "binned_shape": f"{planes.shape[2]} x {planes.shape[1]}"})
+    return cleans, pd.DataFrame(rows)
+
+
+def run_part_b(args):
+    """Part B: train (or load) the 4-channel DnCNN; score it against NLM on held-out real pairs.
+
+    Per still-life burst (one per ISO): align the frames; fit the noise model on the LAST frame
+    (never scored); score frames 0..TEST_FRAMES-1, each brightness-matched and denoised by NLM
+    (isp.nlm_denoise_planes) and by the network (learned.learned_denoise_planes), both with that
+    burst's model, against the aligned mean of the other frames. Scores: PSNR on the raw planes,
+    and PSNR, SSIM and LPIPS of the display image (Part A's render: defects, shading, white
+    balance, MHC, color, tone; no sharpening, which would score the sharpener). Uncertainty:
+    the spread over the scored frames (repeats with independent noise) combined with the
+    scene-sampling sd over tiles (the same scene in every repeat, so it does not shrink).
+    Training: synthetic Poisson-Gaussian pairs at the TRAIN_ISOS bursts' fitted models, on clean
+    scenes that are not the still life; or the committed model when one exists (sample runs).
+    """
+    data = announce(args, "Part B")
+    out_dir = args.output / "partB"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    calib = cal.load_calibration()
+    span = args.saturation - args.black_level
+    device, checks = dn.pick_device()
+
+    # ---- real bursts: aligned stacks, noise models, test pairs ----
+    bursts, levels = [], []
+    for source in part_b_sources(args):
+        stack, shifts = bu.aligned_frames(source["frames"]())
+        e = bu.valid_margin(shifts)
+        stack = stack[:, :, e:-e, e:-e]
+        bp = lrn.burst_pairs(stack)
+        iso, m = source["isos"][0], bp["model"]
+        K, K_sd, read_e, read_sd = bu.electrons_from_model(m, span)        # with the a-b covariance (P1's formula)
+        levels.append({"iso": iso, "a": m["a"], "a_sd": m["a_sd"], "b": max(m["b"], 0.0), "b_fit": m["b"],
+                       "b_sd": m["b_sd"], "K_dn_per_e": K, "K_sd": K_sd, "read_e": read_e,
+                       "read_sd_e": read_sd, "frames": bp["n"], "burst": source["name"]})
+        origin = (source["origin"][0] + e, source["origin"][1] + e)
+        bursts.append({"iso": iso, "source": source, "stack": stack, "bp": bp, "origin": origin,
+                       "full_shape": source["full_plane_shape"] or FULL_PLANE_SHAPE})
+    levels = pd.DataFrame(levels)
+    levels.to_csv(out_dir / "partB_noise_levels.csv", index=False)
+
+    report.banner("PART", "B", f"learned denoiser vs. non-local means ({data})")
+    report.table(["ISO", "frames", "K [DN/e-]", "read [e-]", "a", "b"],
+                 [[f"{r.iso}", f"{r.frames}", report.pm(r.K_dn_per_e, r.K_sd, 3),
+                   "not resolved" if r.read_sd_e is None or np.isnan(r.read_sd_e) or r.read_sd_e > r.read_e
+                   else report.pm(r.read_e, r.read_sd_e, 2),
+                   f"{r.a:.3e}", f"{r.b_fit:.2e}"] for r in levels.itertuples()], left=())
+    report.say("Noise model per burst: its LAST frame against the mean of the others (never scored). These "
+               "are per-pixel values; the review's R1 (K vs. ISO) is still open, see the tracker.", indent=4)
+
+    # ---- the model: load the committed one, or train ----
+    train_isos = [i for i in args.train_isos if i in set(levels.iso)] or list(levels.iso)
+    model_path = Path(args.model)
+    if model_path.exists() and not args.retrain:
+        net, minfo = lrn.load_model(model_path)
+        report.say(f"model: {report.rel(model_path)} (trained {minfo['trained']}; --retrain to train again)", indent=4)
+    else:
+        cleans, used = clean_training_images(args, calib)
+        lv = levels[levels.iso.isin(train_isos)]
+        steps = args.train_steps if args.train_steps else (lrn.STEPS if args.data == "full" else SAMPLE_TRAIN_STEPS)
+        report.say(f"training on {device} ({', '.join(f'{k} {v}' for k, v in checks.items())}): {steps} steps x "
+                   f"{lrn.BATCH} patches of {lrn.PATCH} x {lrn.PATCH} plane px, noise levels ISO "
+                   f"{', '.join(map(str, lv.iso))}, {len(cleans)} clean scene(s) binned {lrn.CLEAN_BIN} x {lrn.CLEAN_BIN}",
+                   indent=4, hang=4)
+        net, info = lrn.train(cleans, lv, steps=steps, device=device, progress=report.progress_dots(steps))
+        minfo = {"depth": lrn.DEPTH, "channels": lrn.CHANNELS, "c_io": 4, "vst_unit": lrn.VST_UNIT,
+                 "train_isos": [int(i) for i in lv.iso], "train_a": list(lv.a), "train_b": list(lv.b),
+                 "steps": steps, "batch": lrn.BATCH, "patch": lrn.PATCH, "n_pairs": info["n_pairs"],
+                 "clean_sources": list(used.file), "clean_bin": lrn.CLEAN_BIN, "loss": "MSE, stabilized domain",
+                 "seconds": info["seconds"], "progress_seconds": info["progress_seconds"],
+                 "device": info["device"], "data": args.data,
+                 "trained": time.strftime("%Y-%m-%d %H:%M")}
+        lrn.save_model(net, out_dir / "partB_dncnn.pt", minfo)
+        if args.data == "full":
+            model_path.parent.mkdir(parents=True, exist_ok=True)
+            lrn.save_model(net, model_path, minfo)
+        used.to_csv(out_dir / "partB_clean_sources.csv", index=False)
+        pd.DataFrame({"step": np.arange(1, steps + 1), "loss": info["losses"]}).to_csv(out_dir / "partB_training_loss.csv", index=False)
+        ifig.loss_figure(info["losses"], 1 / lrn.VST_UNIT ** 2, out_dir / "partB_training_loss.png",
+                         f"DnCNN training ({steps} steps, {info['seconds'] / 60:.1f} min on {info['device']})")
+        report.say(f"trained in {info['seconds'] / 60:.1f} min ({info['progress_seconds']:.1f} s of it printing progress; "
+                   f"{info['n_pairs'] / max(info['seconds'] - info['progress_seconds'], 1e-9):.0f} patches/s); "
+                   f"final loss {info['losses'][-100:].mean():.2e} "
+                   f"(input noise variance {1 / lrn.VST_UNIT ** 2:.2e}); saved {report.rel(out_dir / 'partB_dncnn.pt')}"
+                   + (f" and {report.rel(model_path)}" if args.data == "full" else ""), indent=4, hang=4)
+    n_params = dn.num_params(net)
+    learned_fn = functools.partial(lrn.learned_denoise_planes, net=net, device=device)
+
+    # ---- score every test pair ----
+    render = ("defects", "shading", "wb", "demosaic", "color", "tone")
+    tiles, m = tuple(args.tiles), PARTB_MARGIN
+    records, keep = [], {}
+    for b in bursts:
+        lv = levels[levels.iso == b["iso"]].iloc[0]
+        a_, b_ = lv.a, lv.b
+        shape = b["stack"].shape[2:]
+        sl_cal = still_life_calibration(args, calib, b["iso"], b["origin"], shape, b["full_shape"])
+        for p in b["bp"]["pairs"]:
+            outs, secs = {"noisy": p["noisy"]}, {}
+            for name, fn in (("NLM", isp.nlm_denoise_planes), ("DnCNN", learned_fn)):
+                t0 = time.perf_counter()              # learned_fn returns a NumPy array, so the GPU is synced
+                outs[name] = fn(p["noisy"], a_, b_)
+                secs[name] = time.perf_counter() - t0
+            sl_cal["exposure"] = None
+            truth_img, tinfo = isp.run_pipeline(p["truth"], sl_cal, render)
+            sl_cal["exposure"] = tinfo["exposure"]
+            raw_truth = np.moveaxis(p["truth"], 0, -1)
+            lp_slices = lrn.lpips_slices(truth_img.shape, tiles, m)
+            imgs, scores = {}, {}
+            for name, planes in outs.items():
+                img, _ = isp.run_pipeline(planes, sl_cal, render)
+                imgs[name] = img
+                raw = mt.psnr_with_uncertainty(np.moveaxis(planes, 0, -1), raw_truth, 1.0, m // 2, tiles)
+                disp = mt.psnr_with_uncertainty(img, truth_img, 1.0, m, tiles)
+                ss = mt.ssim_with_uncertainty(img, truth_img, 1.0, m, tiles)
+                lp = lrn.lpips_tiles(img, truth_img, lp_slices, "cpu")
+                verdict = lrn.detail_verdict(img[m:-m, m:-m], truth_img[m:-m, m:-m])
+                scores[name] = disp
+                records.append({"iso": b["iso"], "frame": p["frame"], "method": name, "seconds": secs.get(name),
+                                "megapixels": planes[0].size * 4 / 1e6,
+                                "raw_psnr_db": raw["psnr"], "raw_psnr_sd": raw["sd"],
+                                "psnr_db": disp["psnr"], "psnr_sd": disp["sd"], "ssim": ss["ssim"], "ssim_sd": ss["sd"],
+                                "lpips": None if lp is None else float(lp.mean()),
+                                "lpips_sd": None if lp is None or lp.size < 2 else float(lp.std(ddof=1) / np.sqrt(lp.size)),
+                                "detail_energy_ratio": verdict["energy_ratio"], "detail_kept": verdict["kept"],
+                                "detail_verdict": verdict["verdict"]})
+            d, d_sd = mt.psnr_difference(scores["DnCNN"], scores["NLM"])
+            records.append({"iso": b["iso"], "frame": p["frame"], "method": "DnCNN - NLM", "psnr_db": d, "psnr_sd": d_sd})
+            if p["frame"] == 0:
+                keep[b["iso"]] = {"imgs": imgs, "truth": truth_img}
+    scores = pd.DataFrame(records)
+    scores.to_csv(out_dir / "partB_scores.csv", index=False)
+    runtime_summary(scores, device, out_dir)
+    summary = summarize_pairs(scores)
+    summary.to_csv(out_dir / "partB_summary.csv", index=False)
+
+    report.banner("DELIVERABLE", "B", f"denoising on held-out real pairs, per ISO ({data})")
+    report.say(f"Display sRGB (Part A render without sharpening), peak 1, {m}-px margin; raw = linear Bayer "
+               f"planes. +/- combines the spread over {lrn.TEST_FRAMES} scored frames with the scene-sampling "
+               f"sd over {tiles[0]} x {tiles[1]} tiles. LPIPS: lower is better, on tiles of at least "
+               f"{lrn.LPIPS_TILE} px (learned.lpips_slices).", indent=4)
+    rows = []
+    for r in summary.itertuples():
+        rows.append([f"{r.iso}", r.method, report.pm(r.raw_psnr_db, r.raw_psnr_unc, 2) if not np.isnan(r.raw_psnr_db) else "",
+                     report.pm(r.psnr_db, r.psnr_unc, 2, signed=r.method == "DnCNN - NLM"),
+                     "" if np.isnan(r.ssim) else report.pm(r.ssim, r.ssim_unc, 4),
+                     "" if np.isnan(r.lpips) else report.pm(r.lpips, r.lpips_unc, 4)])
+        if r.method == "DnCNN - NLM":
+            rows.append(None)
+    report.table(["ISO", "method", "raw PSNR", "PSNR [dB]", "SSIM", "LPIPS"], rows[:-1], left=(1,))
+    report.say(f"Training noise levels: ISO {', '.join(map(str, train_isos))}. Detail verdicts of the DnCNN "
+               f"(high-pass energy of the output vs. the truth, learned.detail_verdict; fabricated, erased or "
+               f"faithful): " + "; ".join(f"ISO {r.iso} {r.verdicts}" for r in summary.itertuples()
+                                           if r.method == "DnCNN" and isinstance(r.verdicts, str) and r.verdicts)
+               + ". All methods' verdicts are in partB_summary.csv.", indent=4, hang=4)
+
+    latex = out_dir / "partB_denoise.txt"
+    lf.generate_table([[str(r.iso) for r in summary.itertuples()], [r.method for r in summary.itertuples()],
+                       ["" if np.isnan(r.raw_psnr_db) else lf.latex_pm(r.raw_psnr_db, r.raw_psnr_unc, 2) for r in summary.itertuples()],
+                       [lf.latex_pm(r.psnr_db, r.psnr_unc, 2, signed=r.method == "DnCNN - NLM") for r in summary.itertuples()],
+                       ["" if np.isnan(r.ssim) else lf.latex_pm(r.ssim, r.ssim_unc, 4) for r in summary.itertuples()],
+                       ["" if np.isnan(r.lpips) else lf.latex_pm(r.lpips, r.lpips_unc, 4) for r in summary.itertuples()]],
+                      ["ISO", "Method", "Raw PSNR (dB)", "PSNR (dB)", "SSIM", "LPIPS"],
+                      caption=f"Denoising on real held-out pairs ({data}): each of {lrn.TEST_FRAMES} frames per burst "
+                              f"against the aligned mean of the burst's other frames. Raw: linear Bayer planes; "
+                              f"PSNR, SSIM, LPIPS: display sRGB through the Part A render without sharpening. "
+                              f"NLM and the DnCNN ({n_params} parameters, trained on synthetic Poisson-Gaussian "
+                              f"noise at ISO {', '.join(map(str, train_isos))}) use the same per-burst noise model "
+                              f"and variance-stabilized domain. Uncertainties combine frame-to-frame spread with "
+                              f"the scene-sampling sd over tiles.",
+                      output_path=str(latex), VERBOSE=False, align="llrrrr", label="tab:partB_denoise")
+    print(f"    LaTeX: {report.rel(latex)}; tables (CSV): {report.rel(out_dir / 'partB_scores.csv')}, partB_summary.csv")
+
+    test_iso = max(keep) if keep else None
+    if test_iso is not None:
+        failure_figures(keep[test_iso], test_iso, out_dir, data)
+
+    t = levels[levels.iso == test_iso].iloc[0]
+    s = summary.set_index(["iso", "method"])
+    stack = next(b for b in bursts if b["iso"] == test_iso)["stack"]
+    ref_std, ref_mad = lrn.reference_residual_noise(stack, 0)
+    get = lambda method, col, unc: res.pair(round(float(s.loc[(test_iso, method), col]), 4), round(float(s.loc[(test_iso, method), unc]), 4))
+    lp_ok = not np.isnan(s.loc[(test_iso, "NLM"), "lpips"])
+    return {
+        "denoise_reference": f"leave-one-out mean of the other {int(t.frames) - 1} aligned frames of a static scene "
+                             f"({t.burst}, central {stack.shape[3] * 2} x {stack.shape[2] * 2} px)",
+        "denoise_ground_truth_frames_averaged": int(t.frames) - 1,
+        "denoise_reference_residual_noise_dn": res.pair(round(ref_std * span, 3), round(abs(ref_std - ref_mad) * span, 3)),
+        "denoise_test_iso": int(test_iso),
+        "n_denoise_test_pairs": int(lrn.TEST_FRAMES),
+        "denoise_psnr_noisy_db": get("noisy", "psnr_db", "psnr_unc"),
+        "denoise_classical_method": f"non-local means on the Bayer planes after a variance-stabilizing transform "
+                                    f"(OpenCV, h = {isp.NLM_H} noise sd)",
+        "denoise_psnr_classical_db": get("NLM", "psnr_db", "psnr_unc"),
+        "denoise_ssim_classical": get("NLM", "ssim", "ssim_unc"),
+        "denoise_psnr_learned_db": get("DnCNN", "psnr_db", "psnr_unc"),
+        "denoise_ssim_learned": get("DnCNN", "ssim", "ssim_unc"),
+        "perceptual_metric_name": "LPIPS (AlexNet, torchmetrics), per tile" if lp_ok else None,
+        "perceptual_classical": get("NLM", "lpips", "lpips_unc") if lp_ok else None,
+        "perceptual_learned": get("DnCNN", "lpips", "lpips_unc") if lp_ok else None,
+        "learned_model_architecture": f"DnCNN, {lrn.DEPTH} conv layers (3 x 3), {lrn.CHANNELS} channels, residual; "
+                                      f"4 Bayer planes in/out, variance-stabilized input",
+        "learned_model_parameters": int(n_params),
+        "training_pairs_source": f"synthetic: Poisson-Gaussian noise from the per-ISO burst noise model on "
+                                 f"{len(minfo['clean_sources'])} raw scene(s) that are not the test scene, "
+                                 f"binned {minfo['clean_bin']} x {minfo['clean_bin']}",
+        "n_training_pairs": int(minfo["n_pairs"]),
+        "training_noise_levels_iso": [int(i) for i in minfo["train_isos"]],
+        "training_loss": "mean squared error in the variance-stabilized domain",
+        "conversion_gain_used_dn_per_e": res.pair(round(float(t.K_dn_per_e), 4), round(float(t.K_sd), 4)),
+        "read_noise_used_e": res.pair(round(float(t.read_e), 3), round(float(t.read_sd_e), 3))
+        if t.read_sd_e is not None and not np.isnan(t.read_sd_e) else None,
+    }
+
+
+def runtime_summary(scores, device, out_dir):
+    """Time per call of each denoiser on the scored crops, and the run's peak memory.
+
+    Times are wall-clock around one call on one test crop (stabilize, denoise, invert; for the
+    DnCNN the transfer to and from the device too). The first DnCNN call also pays one-time
+    setup (kernel selection, device warm-up), so it is reported apart and left out of the
+    median. Memory: the process's peak resident set (everything Part B held, not one call) and,
+    on a GPU, what PyTorch's allocator holds. Part C measures the exported model's latency.
+    """
+    rows = []
+    for method in ("NLM", "DnCNN"):
+        t = pd.to_numeric(scores.loc[scores.method == method, "seconds"], errors="coerce").dropna().to_numpy()
+        if t.size:
+            rest = t[1:] if t.size > 1 else t
+            mpx = float(scores.loc[scores.method == method, "megapixels"].iloc[0])
+            rows.append({"method": method, "calls": int(t.size), "first_ms": 1e3 * t[0],
+                         "median_ms": 1e3 * np.median(rest), "spread_ms": 1e3 * (np.percentile(rest, 75) - np.percentile(rest, 25)),
+                         "megapixels": mpx, "ms_per_megapixel": 1e3 * np.median(rest) / mpx, "device": "cpu" if method == "NLM" else device})
+    rt = pd.DataFrame(rows)
+    rt.to_csv(out_dir / "partB_runtime.csv", index=False)
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1e6 if sys.platform == "darwin" else 1e3)  # bytes on macOS, KB on Linux
+    gpu = (torch.mps.driver_allocated_memory() / 1e6 if device == "mps" else
+           torch.cuda.max_memory_allocated() / 1e6 if device == "cuda" else None)
+    report.table(["denoiser", "device", "first [ms]", "median [ms]", "IQR [ms]", "ms / Mpx"],
+                 [[r.method, r.device, f"{r.first_ms:.0f}", f"{r.median_ms:.0f}", f"{r.spread_ms:.0f}",
+                   f"{r.ms_per_megapixel:.0f}"] for r in rt.itertuples()], left=(0, 1))
+    report.say(f"Per call on a {rt.megapixels.iloc[0]:.2f} Mpx crop; median and IQR leave out the first call. "
+               f"Peak memory of the run: {peak:.0f} MB resident" + (f", {gpu:.0f} MB on the {device} device" if gpu else "")
+               + f". Table: {report.rel(out_dir / 'partB_runtime.csv')}", indent=4, hang=4)
+
+
+def summarize_pairs(scores):
+    """Per ISO and method: the mean over scored frames, with uncertainty
+    sqrt(se_frames^2 + mean tile sd^2): the frame-to-frame spread shrinks with more frames, the
+    scene-sampling part does not (every frame shows the same scene).
+    Also lists the detail verdicts seen (e.g. "faithful x3, erased x1")."""
+    rows = []
+    for (iso, method), g in scores.groupby(["iso", "method"], sort=True):
+        row = {"iso": iso, "method": method, "frames": len(g)}
+        for col, sd in (("raw_psnr_db", "raw_psnr_sd"), ("psnr_db", "psnr_sd"), ("ssim", "ssim_sd"), ("lpips", "lpips_sd")):
+            v = pd.to_numeric(g[col], errors="coerce").dropna()
+            t = pd.to_numeric(g[sd], errors="coerce").dropna()
+            if v.empty:
+                row[col], row[col.replace("_db", "") + "_unc"] = np.nan, np.nan
+                continue
+            se = v.std(ddof=1) / np.sqrt(len(v)) if len(v) > 1 else 0.0
+            row[col] = float(v.mean())
+            row[col.replace("_db", "") + "_unc"] = float(np.hypot(se, t.mean() if len(t) else 0.0))
+        verdicts = g["detail_verdict"].dropna().value_counts() if "detail_verdict" in g else pd.Series(dtype=int)
+        row["verdicts"] = ", ".join(f"{k} x{v}" for k, v in verdicts.items())
+        rows.append(row)
+    order = {"noisy": 0, "NLM": 1, "DnCNN": 2, "DnCNN - NLM": 3}
+    out = pd.DataFrame(rows)
+    return out.sort_values(["iso", "method"], key=lambda c: c.map(order) if c.name == "method" else c).reset_index(drop=True)
+
+
+def failure_figures(kept, iso, out_dir, data):
+    """Two crops at the test ISO: where the DnCNN loses most to NLM, and where it wins most.
+
+    Each shows noisy / NLM / DnCNN / truth and the DnCNN's error x4, with the detail verdict of
+    the DnCNN in that crop (learned.detail_verdict): "fabricated" = more fine structure than the
+    truth that is not the truth's; "erased" = less. That is how the crop is classified, not by eye.
+    """
+    imgs, truth = kept["imgs"], kept["truth"]
+    size = min(PARTB_CROP_FIG, truth.shape[0] - 2 * PARTB_MARGIN, truth.shape[1] - 2 * PARTB_MARGIN)
+    inner = (slice(PARTB_MARGIN, -PARTB_MARGIN), slice(PARTB_MARGIN, -PARTB_MARGIN))
+    err = {k: v[inner] - truth[inner] for k, v in imgs.items()}
+    for tag, (a_, b_) in (("loses", ("DnCNN", "NLM")), ("wins", ("NLM", "DnCNN"))):
+        r, c = lrn.worst_window(err[a_], err[b_], size)
+        r, c = r + PARTB_MARGIN, c + PARTB_MARGIN
+        sl = (slice(r, r + size), slice(c, c + size))
+        v = lrn.detail_verdict(imgs["DnCNN"][sl], truth[sl])
+        diff = np.clip(0.5 + 4 * (imgs["DnCNN"] - truth), 0, 1)
+        panels = [("noisy frame", imgs["noisy"]), ("NLM", imgs["NLM"]), ("DnCNN", imgs["DnCNN"]),
+                  ("truth (mean of the other frames)", truth), ("DnCNN - truth, x4 (gray = 0)", diff)]
+        fig = out_dir / f"partB_crop_dncnn_{tag}.png"
+        ifig.crop_grid(panels, r, c, size, fig,
+                       f"Part B, ISO {iso} ({data}): where the DnCNN {tag} most against NLM. DnCNN detail: "
+                       f"{v['verdict']} (energy x{v['energy_ratio']:.2f}, correlation with truth {v['kept']:.2f})", ncols=5)
+        print(f"    crop where the DnCNN {tag}: {report.rel(fig)}; detail {v['verdict']} "
+              f"(high-pass energy x{v['energy_ratio']:.2f} of the truth's, correlation {v['kept']:.2f})")
+
+
+# =============================================================================
+# Part C: placeholders until each is implemented
 # =============================================================================
 
 def _not_yet(name):
@@ -909,7 +1259,7 @@ PARTS = {"calibration": run_calibration,
          "noise_iso": run_noise_iso,
          "part0": run_part0,
          "part_a": run_part_a,
-         "part_b": _not_yet("Part B, learned denoiser"),
+         "part_b": run_part_b,
          "part_c": _not_yet("Part C, deployment and detector")}
 
 
@@ -956,6 +1306,17 @@ def build_parser():
                     help=f"raw frame for the full-resolution run (default: {SAMPLE_SCENE})")
     pa.add_argument("--still-life-bursts", type=Path, default=STILL_LIFE_BURSTS,
                     help=f"--noise-iso, --data full: folder of the per-ISO burst folders (default: {STILL_LIFE_BURSTS})")
+
+    pb = p.add_argument_group("Part B options")
+    pb.add_argument("--model", type=Path, default=MODEL_PATH,
+                    help=f"trained model to load (and, with --data full, to save) (default: {MODEL_PATH})")
+    pb.add_argument("--retrain", action="store_true", help="train even if --model exists")
+    pb.add_argument("--train-steps", type=int, default=None,
+                    help=f"training steps (default: {lrn.STEPS} full, {SAMPLE_TRAIN_STEPS} sample)")
+    pb.add_argument("--train-isos", type=int, nargs="+", default=list(lrn.TRAIN_ISOS),
+                    help=f"burst ISOs whose noise models are used in training (default: {' '.join(map(str, lrn.TRAIN_ISOS))})")
+    pb.add_argument("--detector-scenes", type=Path, default=DETECTOR_SCENES_DIR,
+                    help=f"folder of the clean training scenes (default: {DETECTOR_SCENES_DIR})")
     return p
 
 

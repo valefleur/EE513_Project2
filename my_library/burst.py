@@ -832,8 +832,8 @@ def noise_model_from_burst(single, loo_mean, n, n_bins=24, max_signal=0.9):
 
     Returns
     -------
-    dict with a, b, a_sd, b_sd (fit covariance) and table (pandas.DataFrame: signal, variance,
-    count per bin).
+    dict with a, b, a_sd, b_sd, cov_ab (fit covariance) and table (pandas.DataFrame: signal,
+    variance, count per bin).
     """
     s, d = np.asarray(loo_mean, float).ravel(), (np.asarray(single, float) - np.asarray(loo_mean, float)).ravel()
     keep = (s < max_signal) & (s > -0.01)
@@ -852,4 +852,60 @@ def noise_model_from_burst(single, loo_mean, n, n_bins=24, max_signal=0.9):
     (a, b), cov = np.polyfit(t["signal"], t["variance"], 1,
                              w=np.sqrt(t["count"]) / np.maximum(t["variance"], 1e-30), cov=True)
     return {"a": float(a), "b": float(b), "a_sd": float(np.sqrt(cov[0, 0])), "b_sd": float(np.sqrt(cov[1, 1])),
+            "cov_ab": float(cov[0, 1]),
             "table": t}
+
+
+def aligned_frames(frames, interpolation=cv2.INTER_LINEAR):
+    """Every frame of a burst aligned to frame 0 and kept: what average_burst_planes sums.
+
+    Same alignment as average_burst_planes (shift measured on the G1 plane against frame 0 by
+    estimate_shift, undone on all four planes by undo_shift), but the aligned frames are
+    returned, so any frame can be scored against the mean of the others. Meant for crops: a
+    full-frame burst would need gigabytes.
+
+    Parameters
+    ----------
+    frames : iterable of float arrays (4, h, w).
+
+    Returns
+    -------
+    (stack, shifts) : float32 (N, 4, h, w) aligned frames; (N, 2) shifts (dx, dy), row 0 = (0, 0).
+    """
+    stack, shifts, ref = [], [], None
+    for planes in frames:
+        planes = np.asarray(planes, np.float32)
+        if ref is None:
+            ref, dx, dy = planes[1], 0.0, 0.0
+            stack.append(planes)
+        else:
+            dx, dy, _ = estimate_shift(ref, planes[1])
+            stack.append(np.stack([undo_shift(p, dx, dy, interpolation) for p in planes]))
+        shifts.append((dx, dy))
+    return np.stack(stack), np.asarray(shifts, float)
+
+
+def electrons_from_model(fit, span):
+    """Conversion gain and read noise in electrons from a noise_model_from_burst fit, with errors.
+
+    In linear units var = a x + b with a = K / span and b = (K r / span)^2, so
+        K = a span (DN/e-),   r = sqrt(b) span / K = sqrt(b) / a (e-; span cancels).
+    The uncertainty of r is first-order propagation WITH the slope-intercept covariance, the
+    same formula as Project 1's photon-transfer fit (noise_measurement: read = sqrt(c) / K):
+        dr/db = 1 / (2 sqrt(b) a),   dr/da = -sqrt(b) / a^2,
+        s_r^2 = (dr/db)^2 s_b^2 + (dr/da)^2 s_a^2 + 2 (dr/db)(dr/da) cov(a, b).
+    The covariance matters: a fitted slope and intercept are usually anti-correlated (a steeper
+    line meets the axis lower), and with dr/db > 0 > dr/da that adds to the variance.
+
+    Returns
+    -------
+    (K, K_sd, read_e, read_sd_e); read_e and read_sd_e are NaN when b <= 0 (no read-noise floor
+    resolved).
+    """
+    a, b = fit["a"], fit["b"]
+    K, K_sd = a * span, fit["a_sd"] * span
+    if b <= 0:
+        return K, K_sd, float("nan"), float("nan")
+    d_db, d_da = 0.5 / (np.sqrt(b) * a), -np.sqrt(b) / a ** 2
+    var = d_db ** 2 * fit["b_sd"] ** 2 + d_da ** 2 * fit["a_sd"] ** 2 + 2 * d_db * d_da * fit.get("cov_ab", 0.0)
+    return K, K_sd, float(np.sqrt(b) / a), float(np.sqrt(max(var, 0.0)))

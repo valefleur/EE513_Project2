@@ -107,3 +107,25 @@ def k_vs_iso_figure(table, k_iso64, path, title):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=130)
     plt.close(fig)
+
+
+def loss_figure(losses, floor, path, title, window=50):
+    """Training loss per step (light) and its running mean (dark), with the input noise variance.
+
+    `floor` is the loss of doing nothing (the input's noise variance in the network's domain):
+    a curve well below it means the network removes noise.
+    """
+    losses = np.asarray(losses, float)
+    fig, ax = plt.subplots(figsize=(6, 3.6))
+    ax.semilogy(losses, color="0.75", lw=0.6, label="per step")
+    if losses.size >= window:
+        ax.semilogy(np.arange(window - 1, losses.size), np.convolve(losses, np.ones(window) / window, "valid"),
+                    color="C0", label=f"mean of {window}")
+    ax.axhline(floor, color="C3", ls="--", lw=1, label="input noise variance (doing nothing)")
+    ax.set_xlabel("step")
+    ax.set_ylabel("MSE (stabilized domain)")
+    ax.set_title(title, fontsize=9)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)

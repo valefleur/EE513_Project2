@@ -300,13 +300,17 @@ def test_plot_crop_panels_writes_png_and_reports_window(tmp_path):
     assert (lo2, hi2) == pytest.approx(np.percentile(imgs[1][20:84, 30:94], [0.5, 99.5]))
 
 
-def test_report_table_aligns_columns_and_enforces_width(capsys):
+def test_report_table_aligns_columns_and_flags_width_without_failing(capsys):
+    """Too wide is a cosmetic problem: the table still prints, and a note goes to stderr (not into
+    a log redirected from stdout). It used to raise, which once killed a finished training run."""
     report.table(["name", "value [px]"], [["a", "1.5"], ["longer name", "22.25"]], indent=2)
-    lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 4 and all(len(l) <= report.WIDTH for l in lines)
+    out = capsys.readouterr()
+    lines = out.out.splitlines()
+    assert len(lines) == 4 and all(len(l) <= report.WIDTH for l in lines) and out.err == ""
     assert len(lines[2].rstrip()) == len(lines[3].rstrip())            # right-aligned numbers share an edge
-    with pytest.raises(ValueError):
-        report.table(["x" * 60, "y" * 60], [["1", "2"]])
+    report.table(["x" * 60, "y" * 60], [["1", "2"]])
+    out = capsys.readouterr()
+    assert len(out.out.splitlines()) == 3 and "characters wide" in out.err
 
 
 def test_report_say_wraps_at_100_and_pm_formats():

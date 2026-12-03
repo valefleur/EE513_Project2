@@ -5,6 +5,7 @@ units and uncertainties next to the values they describe. Pure formatting: no me
 happens here.
 """
 import os
+import sys
 import textwrap
 from pathlib import Path
 
@@ -53,13 +54,16 @@ def table(headers, rows, indent=4, gap=2, left=(0,)):
 
     headers : list of str (put units in the header, e.g. 'median [px]').
     rows : list of lists; every cell is converted with str(). A row equal to None prints a rule.
-    Raises ValueError if the table would be wider than WIDTH.
+    A table wider than WIDTH is still printed, with a one-line note on stderr: a long run must
+    never die at the printout after the work is done (a Part B training run once did). The note
+    goes to stderr so a log redirected from stdout stays clean while the terminal shows it.
     """
     cells = [[str(c) for c in r] for r in rows if r is not None]
     widths = [max(len(h), *(len(r[i]) for r in cells)) for i, h in enumerate(headers)] if cells else [len(h) for h in headers]
     total = indent + sum(widths) + gap * (len(widths) - 1)
     if total > WIDTH:
-        raise ValueError(f"table is {total} characters wide, limit {WIDTH}")
+        print(f"note: the next table is {total} characters wide (limit {WIDTH}); printed anyway",
+              file=sys.stderr)
     fmt = lambda r: " " * indent + (" " * gap).join(
         c.ljust(w) if i in left else c.rjust(w) for i, (c, w) in enumerate(zip(r, widths))).rstrip()
     rule = " " * indent + (" " * gap).join("-" * w for w in widths)

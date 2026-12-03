@@ -286,6 +286,7 @@ def run_pipeline(planes_dn, cal, order=BASELINE, demosaic="mhc", keep=False):
     cal : dict with
         black (4,), saturation, defects (DataFrame, local coords), shading ((4, h, w) or None),
         wb_gains (3,), A (3 x 3 camera -> linear sRGB), noise (a, b) for denoising,
+        denoiser (optional: f(planes, a, b, gain) -> planes; default nlm_denoise_planes),
         exposure (float, or None to set it from this image), sharpen (sigma, amount).
     order : sequence of stage names: BASELINE's, plus "black_off" (DN / saturation only) and
         "sharpen_raw" (unsharp mask on the raw planes, sigma halved to plane pixels).
@@ -323,9 +324,9 @@ def run_pipeline(planes_dn, cal, order=BASELINE, demosaic="mhc", keep=False):
                 cap = saturation_cap(gain * wb_gains4(cal["wb_gains"]))
                 full = float(cap.ravel()[0]) if cap.size == 1 else np.repeat(np.repeat(cap, 2, 0), 2, 1)[..., None]
                 x = white_balance_rgb(x, cal["wb_gains"], full)
-            case "denoise":
+            case "denoise":                         # NLM unless cal names another (Part B's learned model)
                 a, b = cal["noise"]
-                x = nlm_denoise_planes(x, a, b, gain)
+                x = cal.get("denoiser", nlm_denoise_planes)(x, a, b, gain)
             case "demosaic":
                 x = demosaic_planes(x, demosaic)
             case "color":

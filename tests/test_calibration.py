@@ -246,3 +246,20 @@ def test_local_defects_uses_the_nearest_iso_and_never_warm_pixels():
     assert sorted(zip(near_64.plane, near_64.row)) == [(0, 1), (2, 4)]                   # 64 + flat
     everything = cal.local_defects({"defects": d}, (0, 0), (10, 10))
     assert len(everything) == 4                                                          # all corrected kinds
+
+
+def test_read_noise_uncertainty_matches_monte_carlo_with_covariance():
+    """Known-good: draw (a, b) from the fit's covariance, compute r = sqrt(b) / a for each draw;
+    the propagated sd (P1's formula, covariance included) must match the draws' sd, and dropping
+    the covariance (the earlier Part B line) must not, for strongly anti-correlated a and b."""
+    fit = {"a": 1.2e-3, "b": 4.0e-5, "a_sd": 2e-5, "b_sd": 2e-6}
+    fit["cov_ab"] = -0.8 * fit["a_sd"] * fit["b_sd"]
+    K, K_sd, r, r_sd = bu.electrons_from_model(fit, 3567.55)
+    assert K == pytest.approx(1.2e-3 * 3567.55) and r == pytest.approx(np.sqrt(4e-5) / 1.2e-3)
+    cov = [[fit["a_sd"] ** 2, fit["cov_ab"]], [fit["cov_ab"], fit["b_sd"] ** 2]]
+    a, b = np.random.default_rng(10).multivariate_normal([fit["a"], fit["b"]], cov, 400_000).T
+    mc = np.std(np.sqrt(b) / a)
+    assert r_sd == pytest.approx(mc, rel=0.03)
+    no_cov = r * np.hypot(fit["b_sd"] / (2 * fit["b"]), fit["a_sd"] / fit["a"])
+    assert abs(no_cov - mc) / mc > 0.15
+    assert np.isnan(bu.electrons_from_model(dict(fit, b=-1e-7), 3567.55)[2])

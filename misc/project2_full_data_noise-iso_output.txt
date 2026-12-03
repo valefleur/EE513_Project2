@@ -1,0 +1,73 @@
+data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+output: output/project2; results: results2.json
+
+=================== noise_iso (full data) ===================
+  [Noise vs. ISO] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the
+      repository)
+
+  CHECK R1 -- conversion gain vs. ISO, and is the raw noise white? (full frames)
+  ==============================================================================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set5_ISO64: ISO 64, 26 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set4_ISO80: ISO 80, 20 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set1_ISO200: ISO 200, 20 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set2_ISO1000: ISO 1000, 20 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000: ISO 2000, 20 frames ...
+    Test 1, whiteness. Correlation of d = frame 0 - mean of the others between mosaic neighbors (0
+        for true raw; lag (0,1) and (1,0) are different colors, (0,2) and (2,0) the same color), and
+        K refitted from k x k block means (equal at every k for white noise).
+    ISO       rho (0,1)      rho (1,0)      rho (1,1)       rho (0,2)       rho (2,0)  |g0 - 1|
+    ----  -------------  -------------  -------------  --------------  --------------  --------
+    64    0.111 ± 0.000  0.136 ± 0.000  0.123 ± 0.000   0.020 ± 0.000   0.064 ± 0.000    0.0441
+    80    0.091 ± 0.000  0.136 ± 0.000  0.126 ± 0.000  -0.014 ± 0.000   0.059 ± 0.000    0.0300
+    200   0.065 ± 0.000  0.066 ± 0.000  0.141 ± 0.000   0.019 ± 0.000   0.004 ± 0.000    0.0170
+    1000  0.039 ± 0.000  0.030 ± 0.000  0.129 ± 0.000   0.025 ± 0.000  -0.009 ± 0.000    0.0070
+    2000  0.075 ± 0.000  0.044 ± 0.000  0.123 ± 0.000   0.049 ± 0.000  -0.030 ± 0.000    0.0116
+    |g0 - 1|: frame 0's brightness against the other frames (largest over the planes), removed
+        before differencing. K_ref: the largest block with enough blocks to fit.
+
+    ISO     K_1 [DN/e-]    K_2 [DN/e-]    K_4 [DN/e-]    K_8 [DN/e-]   K_16 [DN/e-]  K_ref / K_1
+    ----  -------------  -------------  -------------  -------------  -------------  -----------
+    64    0.574 ± 0.030  0.845 ± 0.035  1.079 ± 0.040  1.056 ± 0.041  0.931 ± 0.049  1.62 (k 16)
+    80    0.590 ± 0.023  0.876 ± 0.032  1.091 ± 0.037  1.119 ± 0.037  1.056 ± 0.069  1.79 (k 16)
+    200   1.037 ± 0.008  1.393 ± 0.026  1.697 ± 0.038  1.768 ± 0.035  1.863 ± 0.041  1.80 (k 16)
+    1000  2.043 ± 0.010  2.588 ± 0.022  3.055 ± 0.048  3.205 ± 0.055  3.184 ± 0.147  1.56 (k 16)
+    2000  2.253 ± 0.017  2.999 ± 0.056  3.609 ± 0.071  3.813 ± 0.078  4.067 ± 0.131  1.80 (k 16)
+
+    Test 2, K vs. ISO. Expected = P1's ISO 64 K (0.2532 DN/e-) x ISO / 64; vendor = the DNG's
+        NoiseProfile S x span; BaselineExposure = EV added by the raw converter, not in the DN.
+    ISO     K_1  K_ref  expected  K_ref / exp.  vendor  read_1 [e-]  BaselineExp.
+    ----  -----  -----  --------  ------------  ------  -----------  ------------
+    64    0.574  0.931     0.253          3.68   0.316         1.55          0.00
+    80    0.590  1.056     0.317          3.34   0.403         2.08          0.01
+    200   1.037  1.863     0.791          2.36   0.920         1.52          0.02
+    1000  2.043  3.184     3.956          0.80   1.935         1.70          1.21
+    2000  2.253  4.067     7.912          0.51   1.918         0.74          2.21
+    LaTeX: output/project2/noise_iso/noise_iso.txt; table (CSV): output/project2/noise_iso/noise_iso.csv; figure: output/project2/noise_iso/noise_iso_K_vs_iso.png
+
+Wrote 0 entries to results2.json
+results2.json: 40 of 60 entries complete (67%), 20 still open:
+  export_format: not measured yet
+  latency_image_size_px: not measured yet
+  latency_learned_stage_cpu_ms: not measured yet
+  latency_learned_stage_gpu_ms: not measured yet
+  gpu_device: not measured yet
+  latency_full_pipeline_ms: not measured yet
+  slowest_stage_name: not measured yet
+  slowest_stage_fraction: not measured yet
+  detector_model: not measured yet
+  detector_confidence_threshold: not measured yet
+  n_detector_scenes: not measured yet
+  detections_phone_isp: not measured yet
+  detections_my_isp: not measured yet
+  detections_raw_minimal: not measured yet
+  detector_mean_confidence_phone_isp: not measured yet
+  detector_mean_confidence_my_isp: not measured yet
+  detector_mean_confidence_raw_minimal: not measured yet
+  detector_agreement_my_isp_vs_phone: not measured yet
+  detector_agreement_raw_minimal_vs_phone: not measured yet
+  detector_agreement_definition: not measured yet
