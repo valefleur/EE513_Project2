@@ -1,7 +1,7 @@
 stem,raw_file,jpeg_file,iso,exposure_s,shutter,use,lighting,objects,hard,notes
 APC_0689,APC_0689.dng,APC_0689.jpg,250,0.003125,1/320 s,y,florescent,cup,,
 APC_0690,APC_0690.dng,APC_0690.jpg,3200,0.008,1/125 s,y,led,car,night time; noisy,
-APC_0836,APC_0836.dng,APC_0836.jpg,64,0.008,1/125 s,y,shade,apple,,
+APC_0836,APC_0836.dng,APC_0836.jpg,64,0.008,1/125 s,n,shade,apple,,
 APC_0837,APC_0837.dng,APC_0837.jpg,64,0.008,1/125 s,n,,,,flowers aren't common objects
 APC_0838,APC_0838.dng,APC_0838.jpg,160,0.02,1/50 s,n,cloudy,,over-exposed,flowers;rose;repeat
 APC_0839,APC_0839.dng,APC_0839.jpg,160,0.0015625,1/640 s,n,cloudy,,,rose;repeat

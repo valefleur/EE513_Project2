@@ -11,72 +11,71 @@ output: output/project2; results: results2.json
         own rounding there: 2.4e-07)
     engine       device  mean [ms]  sd [ms]  first [ms]  runs
     -----------  ------  ---------  -------  ----------  ----
-    onnxruntime  cpu        1170.5    204.1      1383.5    10
-    onnxruntime  coreml      416.4    122.1      1213.6    10
-    pytorch      mps         188.3      3.7       805.2    10
+    onnxruntime  cpu        1096.4     91.2      1108.3    10
+    onnxruntime  coreml      371.7     40.6      1095.4    10
+    pytorch      mps         188.6      2.6       270.0    10
     Input: 4 Bayer planes of 2015 x 1511 (a 4030 x 3022 px frame, APC_0689); first run discarded.
         CPU: Apple M1, 8 logical cores, onnxruntime 1.31.1.
 
-  PART C -- 20 detector scene(s), DnCNN (Part B) in my pipeline, threshold 0.5 (full frames)
+  PART C -- 19 detector scene(s), DnCNN (Part B) in my pipeline, threshold 0.5 (full frames)
   ==========================================================================================
-    APC_0689: ISO 250, florescent, pipeline 3.1 s (slowest: demosaic); detections phone 12, mine 10, raw 7
-    APC_0690: ISO 3200, led, pipeline 2.9 s (slowest: demosaic); detections phone 16, mine 10, raw 0
-    APC_0836: ISO 64, shade, pipeline 3.1 s (slowest: demosaic); detections phone 3, mine 10, raw 0
-    APC_0846: ISO 4000, cloudy, pipeline 3.0 s (slowest: demosaic); detections phone 1, mine 1, raw 1
-    APC_0853: ISO 500, florescent, pipeline 3.2 s (slowest: demosaic); detections phone 8, mine 6, raw 8
-    APC_0854: ISO 4000, florescent, pipeline 3.3 s (slowest: demosaic); detections phone 4, mine 2, raw 0
-    APC_0856: ISO 4000, cloudy, pipeline 3.3 s (slowest: demosaic); detections phone 1, mine 1, raw 0; JPEG zoomed x3.44
-    APC_0857: ISO 10000, florescent, pipeline 3.4 s (slowest: demosaic); detections phone 5, mine 5, raw 0; JPEG zoomed x1.31
-    APC_0865: ISO 5000, cloudy, pipeline 2.8 s (slowest: demosaic); detections phone 6, mine 4, raw 3; JPEG zoomed x2.02
-    APC_0867: ISO 5000, incandesent, pipeline 2.6 s (slowest: demosaic); detections phone 2, mine 1, raw 1
-    APC_0872: ISO 10000, led, pipeline 2.5 s (slowest: demosaic); detections phone 8, mine 8, raw 8
-    APC_0873: ISO 1000, florescent, pipeline 2.6 s (slowest: demosaic); detections phone 6, mine 3, raw 1
-    APC_0875: ISO 400, led, pipeline 2.6 s (slowest: demosaic); detections phone 1, mine 1, raw 1
-    APC_0885: ISO 2500, led, pipeline 2.6 s (slowest: demosaic); detections phone 4, mine 3, raw 2
-    APC_0888: ISO 2500, led, pipeline 2.7 s (slowest: demosaic); detections phone 1, mine 2, raw 2
-    APC_0894: ISO 500, led, pipeline 2.7 s (slowest: demosaic); detections phone 3, mine 2, raw 1
-    APC_0895: ISO 500, led, pipeline 2.7 s (slowest: demosaic); detections phone 3, mine 3, raw 2
-    APC_0897: ISO 500, led, pipeline 2.7 s (slowest: demosaic); detections phone 2, mine 2, raw 1
-    APC_0898: ISO 500, led, pipeline 2.9 s (slowest: demosaic); detections phone 6, mine 5, raw 4
-    APC_0901: ISO 2500, led, pipeline 2.8 s (slowest: demosaic); detections phone 10, mine 10, raw 4
+    APC_0689: cached (--recompute to redo)
+    APC_0690: cached (--recompute to redo)
+    APC_0846: cached (--recompute to redo)
+    APC_0853: cached (--recompute to redo)
+    APC_0854: cached (--recompute to redo)
+    APC_0856: cached (--recompute to redo)
+    APC_0857: cached (--recompute to redo)
+    APC_0865: cached (--recompute to redo)
+    APC_0867: cached (--recompute to redo)
+    APC_0872: cached (--recompute to redo)
+    APC_0873: cached (--recompute to redo)
+    APC_0875: cached (--recompute to redo)
+    APC_0885: cached (--recompute to redo)
+    APC_0888: cached (--recompute to redo)
+    APC_0894: cached (--recompute to redo)
+    APC_0895: cached (--recompute to redo)
+    APC_0897: cached (--recompute to redo)
+    APC_0898: cached (--recompute to redo)
+    APC_0901: cached (--recompute to redo)
 
-  DELIVERABLE C -- end-to-end time of my pipeline, 20 full frame(s) (full frames)
+  DELIVERABLE C -- end-to-end time of my pipeline, 19 full frame(s) (full frames)
   ===============================================================================
     stage     mean [s]  share
     --------  --------  -----
-    demosaic      1.44    50%
+    demosaic      1.43    50%
     tone          0.67    23%
     denoise       0.38    13%
-    sharpen       0.18     6%
+    sharpen       0.19     7%
     color         0.12     4%
     black         0.03     1%
     wb            0.02     1%
     shading       0.02     1%
     defects       0.00     0%
-    total         2.88   100%
-    Per 12 MP frame, DnCNN (Part B); total 2.88 ± 0.28 s (sd over frames). Slowest stage: demosaic
+    total         2.86   100%
+    Per 12 MP frame, DnCNN (Part B); total 2.86 ± 0.28 s (sd over frames). Slowest stage: demosaic
         (50%). The phone does this in a few milliseconds on dedicated ISP hardware.
 
-  DELIVERABLE C -- detector on 20 scene(s), torchvision fasterrcnn_resnet50_fpn_v2 (full frames)
+  DELIVERABLE C -- detector on 19 scene(s), torchvision fasterrcnn_resnet50_fpn_v2 (full frames)
   ==============================================================================================
     version          detections  mean confidence  agrees w/ phone  labels found
     ---------------  ----------  ---------------  ---------------  ------------
-    phone JPEG              102    0.820 ± 0.024                    0.77 ± 0.08
-    my ISP                   89    0.822 ± 0.025    0.710 ± 0.057   0.75 ± 0.09
-    raw minimal              46    0.850 ± 0.034    0.445 ± 0.085   0.50 ± 0.11
-    no sharpening            86    0.826 ± 0.024    0.713 ± 0.056   0.75 ± 0.09
-    no tone curve            70    0.822 ± 0.031    0.660 ± 0.064   0.74 ± 0.10
-    no color matrix          79    0.832 ± 0.023    0.754 ± 0.052   0.75 ± 0.09
-    no denoising             88    0.812 ± 0.022    0.680 ± 0.059   0.75 ± 0.09
+    phone JPEG               28    0.814 ± 0.006                    0.11 ± 0.07
+    my ISP                   20    0.847 ± 0.024    0.755 ± 0.063   0.11 ± 0.07
+    raw minimal               7            0.810    0.316 ± 0.316   0.05 ± 0.05
+    no sharpening            19    0.840 ± 0.027    0.769 ± 0.049   0.11 ± 0.07
+    no tone curve             9    0.818 ± 0.085    0.368 ± 0.368   0.05 ± 0.05
+    no color matrix          17    0.822 ± 0.048    0.670 ± 0.148   0.11 ± 0.07
+    no denoising             22    0.814 ± 0.004    0.768 ± 0.101   0.11 ± 0.07
     Threshold 0.5. Agreement with the phone JPEG: 2 x matches / (n_mine + n_phone), a match being
         the same class with IoU > 0.5, mean ± se over scenes. Labels found: share of the scene's
         hand-labeled COCO classes detected. Mean confidence: over detections, se by scene.
     stage removed    agreement: with - w/o  verdict  labels: with - w/o  verdict
     ---------------  ---------------------  -------  ------------------  -------
-    sharpening              -0.003 ± 0.006  neutral         0.00 ± 0.00  neutral
-    sRGB tone curve          0.051 ± 0.057  neutral         0.02 ± 0.06  neutral
-    color matrix            -0.044 ± 0.042  neutral         0.00 ± 0.02  neutral
-    denoising                0.030 ± 0.037  neutral         0.00 ± 0.00  neutral
+    sharpening              -0.014 ± 0.014  neutral         0.00 ± 0.00  neutral
+    sRGB tone curve          0.387 ± 0.305  neutral         0.05 ± 0.05  neutral
+    color matrix             0.085 ± 0.085  neutral         0.00 ± 0.00  neutral
+    denoising               -0.013 ± 0.039  neutral         0.00 ± 0.00  neutral
     Paired over scenes: my ISP minus my ISP without that stage (the tone curve's removal keeps the
         exposure). helps / hurts: the difference is more than 2 se from 0; otherwise neutral (n/a
         below 2 scenes).
@@ -85,4 +84,45 @@ output: output/project2; results: results2.json
     figure: output/project2/partC/partC_detections.png
 
 Wrote 20 entries to results2.json
-results2.json: 60 of 60 entries complete (100%), 0 still open:
+results2.json: 19 of 60 entries complete (32%), 41 still open:
+  camera: not measured yet
+  project1_repository_url: not measured yet
+  demosaic_reference: not measured yet
+  demosaic_reference_frames_averaged: not measured yet
+  n_demosaic_test_images: not measured yet
+  demosaic_psnr_bilinear_db: not measured yet
+  demosaic_psnr_mhc_db: not measured yet
+  demosaic_ssim_bilinear: not measured yet
+  demosaic_ssim_mhc: not measured yet
+  ablation_stage_1_name: not measured yet
+  ablation_stage_1_change: not measured yet
+  ablation_stage_1_psnr_cost_db: not measured yet
+  ablation_stage_2_name: not measured yet
+  ablation_stage_2_change: not measured yet
+  ablation_stage_2_psnr_cost_db: not measured yet
+  ablation_stage_3_name: not measured yet
+  ablation_stage_3_change: not measured yet
+  ablation_stage_3_psnr_cost_db: not measured yet
+  denoise_reference: not measured yet
+  denoise_ground_truth_frames_averaged: not measured yet
+  denoise_reference_residual_noise_dn: not measured yet
+  denoise_test_iso: not measured yet
+  n_denoise_test_pairs: not measured yet
+  denoise_psnr_noisy_db: not measured yet
+  denoise_classical_method: not measured yet
+  denoise_psnr_classical_db: not measured yet
+  denoise_ssim_classical: not measured yet
+  denoise_psnr_learned_db: not measured yet
+  denoise_ssim_learned: not measured yet
+  perceptual_metric_name: not measured yet
+  perceptual_classical: not measured yet
+  perceptual_learned: not measured yet
+  learned_model_architecture: not measured yet
+  learned_model_parameters: not measured yet
+  training_pairs_source: not measured yet
+  n_training_pairs: not measured yet
+  training_noise_levels_iso: not measured yet
+  training_loss: not measured yet
+  conversion_gain_used_dn_per_e: not measured yet
+  read_noise_used_e: not measured yet
+  detector_mean_confidence_raw_minimal: not measured yet
