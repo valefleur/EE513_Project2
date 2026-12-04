@@ -257,5 +257,19 @@ def test_part_c_end_to_end_on_a_synthetic_scene(tmp_path, monkeypatch, capsys):
     assert written["latency_learned_stage_cpu_ms"][0] > 0 and written["n_detector_scenes"] == 1
     assert written["slowest_stage_name"] in scenes.columns.str[2:].tolist()
     assert "characters wide" not in capsys.readouterr().err
+    first = pd.read_csv(out / "partC" / "partC_detector_summary.csv")
+    real_versions = project2.detector_versions
     monkeypatch.setattr(project2, "detector_versions", lambda *a, **k: pytest.fail("cache not used"))
     assert project2.main(argv) == 0
+    pd.testing.assert_frame_equal(pd.read_csv(out / "partC" / "partC_detector_summary.csv"), first)
+
+    # Regression: a detections file missing a cached scene's rows (as a run that computed some scenes and
+    # reused others once left it) must not be trusted: the scene is recomputed, and the summary is unchanged.
+    det_csv = out / "partC" / "partC_detections.csv"
+    pd.read_csv(det_csv).iloc[0:0].to_csv(det_csv, index=False)
+    calls = []
+    monkeypatch.setattr(project2, "detector_versions", lambda *a, **k: calls.append(1) or real_versions(*a, **k))
+    assert project2.main(argv) == 0
+    assert calls == [1]
+    pd.testing.assert_frame_equal(pd.read_csv(out / "partC" / "partC_detector_summary.csv"), first)
+    assert len(pd.read_csv(det_csv)) == int(first.detections.sum())

@@ -511,6 +511,7 @@ whenever a choice is made or a check is run.
 | Every version shrunk to a 1344-px long side, then turned and cropped to exactly the phone JPEG's view (search over turns, width ratio and offset by template matching; refined to the pixel) | The JPEG is a 16:9 (sometimes zoomed) crop of the 4:3 sensor; cropping keeps objects' shapes and puts every version's boxes in the JPEG's coordinates. Faster R-CNN resizes to an 800-px short side anyway | Turning only and resizing to the JPEG's shape (the first version: it squashed 4:3 into 16:9) | `det.find_alignment`, `to_reference_frame` |
 | Stage-removal versions share the full pipeline's exposure; "raw minimal" has none                                                                                                               | A version differs from my ISP only by the stage it leaves out; raw minimal is the assignment's "nothing else"                                                                                                                                                                                                                  | Re-exposing each version                                                                                            | `project2.detector_versions`                                                       |
 | Part C saves after every scene and resumes                                                                                                                                                      | Your rule: no long run should lose finished work                                                                                                                                                                                                                                                                               | One write at the end                                                                                                | `run_part_c`, `--recompute`                                                        |
+| `APC_0836` removed from Part C (Dec 4) | It was one of the DnCNN's 19 training frames and shows the same yard as the still life N2N trained on, so the networks would denoise a scene they had learned | Keeping it and footnoting the overlap | `misc/detector_scenes.csv` (`use = n`) |
 | Noise2Noise input = frame i unresampled; target = frame i+1 moved onto frame i's grid                                                                                                           | The test input is an unresampled frame, so the network must learn that noise. Resampling only smooths the target's noise, which leaves its mean (what N2N learns) unchanged                                                                                                                                                    | Pairing two aligned frames (both resampled: input noise unlike the test's)                                          | `learned.n2n_pairs`                                                                |
 | N2N training windows left and right of the test crop, at the supervised model's ISOs, frames 0–4 excluded                                                                                       | No training pixel or frame is scored; ISO 64 and 80 stay unseen for both learned models, so the comparison is like for like                                                                                                                                                                                                    | Training on the test crop's other frames (the network would learn the test scene: done only on the sample, flagged) | `project2.n2n_sources`                                                             |
 | N2N in the stabilized domain, as the supervised model                                                                                                                                           | Same domain, loss and network, so the only difference is the target. Stated caveat: the transform is nonlinear, so a stabilized noisy target's mean is slightly off the stabilized clean value at the lowest counts                                                                                                            | A linear-domain loss with an inverse transform in the graph (more code, different loss from the supervised model)   | `learned.n2n_pairs` docstring                                                      |
@@ -719,6 +720,16 @@ whenever a choice is made or a check is run.
   check, reading the full-data log line by line. Fixed (Dec 4) with a crop search; the new tests
   use 16:9 and zoomed JPEGs, and one checks that a square stays square.
 
+- **Part C's cache could lose detections.** The detections file was rewritten only when a scene
+  was computed, while the scene list was rewritten at the end of every run. A run that computed
+  some scenes and reused others left a detections file holding only the computed ones, and the
+  next fully cached run trusted it: the committed 19-scene log counts 28 phone detections where
+  there are 99 (only `APC_0689` and `APC_0690`, 12 + 16, were left in the file). Caught by
+  comparing that log with `misc/results2_without_0836.json`, which a correct run wrote. Fixed: both
+  files are written in full at the end of every run, and a cached scene is reused only if the file
+  holds as many of its detections as were recorded. A regression test empties the file and checks
+  that the scene is recomputed and the summary is unchanged; it fails on the old code.
+
 ### AI tools used
 
 - Claude Opus 5.5 (Anthropic): code, tests, docstrings and this tracker, delivered as patches that
@@ -800,6 +811,19 @@ whenever a choice is made or a check is run.
     on fixed-function ISP hardware: roughly a thousandfold gap, mostly NumPy and Python doing
     per-pixel work one stage at a time, with every stage writing a full 12 MP float image to memory.
   - Your Mac's MPS numbers replace these.
+- **Training overlap in Part C (`APC_0836`):** `APC_0836` (ISO 64, shade) was one of the 19
+  low-ISO frames the supervised DnCNN trained on, and it shows a different part of the same yard
+  as the still life the Noise2Noise network trained on, so in Part C both networks would have been
+  denoising a scene whose content they had already seen. It was also the only scene where my
+  pipeline found far more objects than the phone's JPEG (10 detections against 3, none in the
+  minimal raw version), while on every other scene mine found at most one more than the phone,
+  though the numbers can't say whether the overlap caused that. Removing it and rerunning Part C on
+  19 scenes moved my ISP's agreement with the phone from 0.710 ± 0.057 to 0.723 ± 0.058 and its
+  mean confidence from 0.822 ± 0.025 to 0.837 ± 0.025, small next to the uncertainties, so one
+  overlapping scene did not change the conclusions.
+  (Numbers from `misc/results2_with_0836.json` and `misc/results2_without_0836.json`. The 19-scene
+  console log and `results2.json` committed with them are wrong, see failure modes: rerun Part C
+  after the cache fix.)
 - **Part C limitation to state:** `APC_0857` is noted "jpg zoomed". Its JPEG frames the scene
   differently, so box agreement is penalized there regardless of the ISP. The per-scene table
   (`partC_per_scene.csv`) shows it; report it rather than drop it silently.
@@ -978,3 +1002,5 @@ whenever a choice is made or a check is run.
 - Part C JPEG alignment fixed: `det.find_alignment` (turn, width ratio, offset; refined to the pixel)
   and cropping `to_reference_frame`; per-scene `jpeg_scale`, `jpeg_x0`, `jpeg_y0`, `alignment` in
   `partC_scenes.csv`; stale cache entries recompute. 5 new tests.
+- `APC_0836` talking point and decision; Part C detections-cache fix (count check, both files
+  written in full every run) with a regression test.

@@ -1665,11 +1665,13 @@ def run_part_c(args):
     all_det, all_info = [], []
     for s in scenes:
         cached = old_info[(old_info.scene == s["stem"])]
+        cached_det = old_det[old_det.scene == s["stem"]]
         if len(cached) and cached.iloc[0].get("denoiser") == denoiser_name and \
                 float(cached.iloc[0].get("threshold", -1)) == args.det_threshold and \
-                cached.iloc[0].get("alignment") == det.ALIGN_METHOD:          # older runs squashed the image
+                cached.iloc[0].get("alignment") == det.ALIGN_METHOD and \
+                cached.iloc[0].get("n_detections", -1) == len(cached_det):   # the detections file holds them all
             all_info.append(cached.iloc[0].to_dict())
-            all_det.append(old_det[old_det.scene == s["stem"]])
+            all_det.append(cached_det)
             print(f"    {s['stem']}: cached (--recompute to redo)")
             continue
         if s["jpeg"] is None:
@@ -1700,7 +1702,8 @@ def run_part_c(args):
                 "jpeg_y0": align["y0"], "orientation_correlation": corr, "alignment": det.ALIGN_METHOD,
                 "denoiser": denoiser_name,
                 "threshold": args.det_threshold, "pipeline_s": total, "slowest_stage": slow,
-                "slowest_fraction": times[slow] / total, **{f"t_{n}": t for n, t in times.items()}}
+                "slowest_fraction": times[slow] / total, "n_detections": int(sum(len(r) for r in rows)),
+                **{f"t_{n}": t for n, t in times.items()}}
         all_info.append(info)
         all_det.append(pd.concat(rows, ignore_index=True))
         pd.DataFrame(all_info).to_csv(info_csv, index=False)                    # saved after every scene
@@ -1712,6 +1715,8 @@ def run_part_c(args):
               + ("" if corr > 0.5 else f"; WARNING JPEG match only {corr:.2f}"))
     info = pd.DataFrame(all_info)
     dets = pd.concat(all_det, ignore_index=True) if all_det else pd.DataFrame(columns=det.COLUMNS + ["scene", "version"])
+    info.to_csv(info_csv, index=False)          # both files complete, cached scenes included: a run that computed
+    dets.to_csv(det_csv, index=False)           # some scenes and reused others once left only the computed ones
     entries.update(detector_summary(args, info, dets, out_dir, data, denoiser_name))
     return entries
 
