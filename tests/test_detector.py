@@ -87,16 +87,58 @@ def scene(h=120, w=160, seed=1):
     return ((t - t.min()) / (t.max() - t.min())).astype(np.float32)
 
 
+def phone_view(raw, k, zoom, center=(0.5, 0.5), aspect=16 / 9):
+    """What a phone JPEG of `raw` would show: turned k times, a centered (or shifted) crop of the
+    given aspect that is 1/zoom of the turned width, a different tone curve, and a different size."""
+    rot = np.rot90(raw, k)
+    h, w = rot.shape[:2]
+    cw = round(w / zoom)
+    ch = min(round(cw / aspect), h)
+    y0 = round((h - ch) * center[0])
+    x0 = round((w - cw) * center[1])
+    return cv2.resize(np.ascontiguousarray(rot[y0:y0 + ch, x0:x0 + cw]) ** 0.45, None, fx=0.9, fy=0.9,
+                      interpolation=cv2.INTER_AREA), (y0, x0, ch, cw)
+
+
 @pytest.mark.parametrize("k", [0, 1, 2, 3])
-def test_find_rotation_recovers_the_quarter_turns(k):
-    """A landscape 'raw' output and a 'JPEG' that is the same scene turned k times, with a different tone
-    curve and size: the turns that undo it are found."""
-    raw = scene()
-    jpeg = cv2.resize(np.rot90(raw, k) ** 0.45, None, fx=1.3, fy=1.3)
-    found, corr = det.find_rotation(raw, jpeg)
-    assert found == k % 4 and corr > 0.9
-    aligned = det.to_reference_frame(raw, found, jpeg.shape[:2])
+@pytest.mark.parametrize("zoom", [1.0, 1.6])
+def test_find_alignment_recovers_turn_crop_and_zoom(k, zoom):
+    """The regression: the phone JPEG is a 16:9 crop of the 4:3 frame (the real data), turned for a
+    portrait shot, optionally zoomed. The alignment must find the turn and the zoom, and the cropped
+    version must line up with the JPEG pixel for pixel (correlation of the aligned images > 0.98)."""
+    raw = scene(240, 320)
+    jpeg, _ = phone_view(raw, k, zoom, aspect=16 / 9 if k % 2 == 0 else 9 / 16)
+    a = det.find_alignment(raw, jpeg)
+    assert a["k"] == k and a["width_ratio"] == pytest.approx(zoom, rel=0.03) and a["corr"] > 0.95
+    aligned = det.to_reference_frame(raw, a, jpeg.shape[:2])
     assert aligned.shape == jpeg.shape
+    corr = np.corrcoef(aligned.mean(-1).ravel() ** 0.45, jpeg.mean(-1).ravel())[0, 1]
+    assert corr > 0.98
+
+
+def test_find_alignment_never_stretches_the_image():
+    """The old matcher resized a 4:3 image into 16:9; the crop keeps every object's aspect ratio:
+    a square in my image is still a square in the aligned version."""
+    raw = np.full((240, 320, 3), 0.2, np.float32)
+    raw[100:140, 140:180] = 0.9                                  # a 40 x 40 square, centered
+    raw += 0.05 * scene(240, 320)                                # texture to match on
+    jpeg, _ = phone_view(raw, 0, 1.0)
+    aligned = det.to_reference_frame(raw, det.find_alignment(raw, jpeg), jpeg.shape[:2])
+    rows, cols = np.nonzero(aligned.mean(-1) > 0.6)
+    assert np.ptp(rows) == pytest.approx(np.ptp(cols), abs=2)
+
+
+def test_find_alignment_finds_an_off_center_crop_to_the_pixel():
+    raw = scene(300, 400, seed=4)
+    jpeg = np.ascontiguousarray(raw[37:37 + 180, 21:21 + 320]) ** 0.5             # no resize: offsets exact
+    a = det.find_alignment(raw, jpeg)
+    assert (a["k"], a["x0"], a["y0"]) == (0, 21, 37) and a["width_ratio"] == pytest.approx(400 / 320, rel=0.03)
+    assert a["scale"] == pytest.approx(1.0, abs=0.03)                  # same pixel scale: no zoom
+
+
+def test_to_reference_frame_refuses_a_crop_that_does_not_fit():
+    with pytest.raises(ValueError):
+        det.to_reference_frame(np.zeros((100, 100, 3)), {"k": 0, "width_ratio": 1.0, "x0": 50, "y0": 0}, (60, 80))
 
 
 def test_shrink_never_enlarges():
@@ -192,7 +234,8 @@ def test_part_c_end_to_end_on_a_synthetic_scene(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(project2.bu, "load_rggb_planes_dn", lambda p: (planes, "RGGB"))
     monkeypatch.setattr(project2.meta, "raw_metadata", lambda p: types.SimpleNamespace(iso=400))
     rgb = np.repeat(np.repeat(gray, 2, 0), 2, 1)[..., None] ** 0.45 * np.ones(3)
-    cv2.imwrite(str(tmp_path / "APC_9999.JPG"), np.round(np.rot90(rgb, 1) * 255).astype(np.uint8))
+    band = rgb[24:24 + 144]                                            # the central 16:9 band, full width
+    cv2.imwrite(str(tmp_path / "APC_9999.JPG"), np.round(np.rot90(band, 1) * 255).astype(np.uint8))
     model = tmp_path / "m.pt"
     lrn.save_model(dn.build_denoiser(lrn.DEPTH, lrn.CHANNELS, 0, c_io=4), model,
                    {"depth": lrn.DEPTH, "channels": lrn.CHANNELS, "c_io": 4})
@@ -202,6 +245,8 @@ def test_part_c_end_to_end_on_a_synthetic_scene(tmp_path, monkeypatch, capsys):
     assert project2.main(argv) == 0
     scenes = pd.read_csv(out / "partC" / "partC_scenes.csv")
     assert scenes.rotation_quarter_turns.iloc[0] == 1 and scenes.orientation_correlation.iloc[0] > 0.9
+    assert scenes.jpeg_scale.iloc[0] == pytest.approx(1.0, abs=0.03)       # a portrait 16:9 crop, not a zoom
+    assert max(scenes.jpeg_x0.iloc[0], scenes.jpeg_y0.iloc[0]) > 0                         # a crop, not a squash
     summary = pd.read_csv(out / "partC" / "partC_detector_summary.csv").set_index("version")
     assert set(summary.index) == set(project2.DETECTOR_VERSIONS)
     for name in ("partC_dncnn_bayer_vst.onnx", "partC_learned_latency.csv", "partC_detector.txt",

@@ -1666,7 +1666,8 @@ def run_part_c(args):
     for s in scenes:
         cached = old_info[(old_info.scene == s["stem"])]
         if len(cached) and cached.iloc[0].get("denoiser") == denoiser_name and \
-                float(cached.iloc[0].get("threshold", -1)) == args.det_threshold:
+                float(cached.iloc[0].get("threshold", -1)) == args.det_threshold and \
+                cached.iloc[0].get("alignment") == det.ALIGN_METHOD:          # older runs squashed the image
             all_info.append(cached.iloc[0].to_dict())
             all_det.append(old_det[old_det.scene == s["stem"]])
             print(f"    {s['stem']}: cached (--recompute to redo)")
@@ -1682,8 +1683,9 @@ def run_part_c(args):
         versions, times = detector_versions(planes, c)
         del planes
         phone = det.shrink(det.read_jpeg(s["jpeg"]))
-        k, corr = det.find_rotation(versions["my ISP"], phone)
-        versions = {v: det.to_reference_frame(img, k, phone.shape[:2]) for v, img in versions.items()}
+        align = det.find_alignment(versions["my ISP"], phone)
+        corr = align["corr"]
+        versions = {v: det.to_reference_frame(img, align, phone.shape[:2]) for v, img in versions.items()}
         versions["phone JPEG"] = phone
         rows = []
         for v in DETECTOR_VERSIONS:
@@ -1694,7 +1696,9 @@ def run_part_c(args):
         total = sum(times.values())
         slow = max(times, key=times.get)
         info = {"scene": s["stem"], "iso": iso, "lighting": lighting, "hard": s["hard"], "objects": s["objects"],
-                "rotation_quarter_turns": k, "orientation_correlation": corr, "denoiser": denoiser_name,
+                "rotation_quarter_turns": align["k"], "jpeg_scale": align["scale"], "jpeg_x0": align["x0"],
+                "jpeg_y0": align["y0"], "orientation_correlation": corr, "alignment": det.ALIGN_METHOD,
+                "denoiser": denoiser_name,
                 "threshold": args.det_threshold, "pipeline_s": total, "slowest_stage": slow,
                 "slowest_fraction": times[slow] / total, **{f"t_{n}": t for n, t in times.items()}}
         all_info.append(info)
@@ -1704,7 +1708,8 @@ def run_part_c(args):
         n = {v: int((all_det[-1].version == v).sum()) for v in ("phone JPEG", "my ISP", "raw minimal")}
         print(f"    {s['stem']}: ISO {iso}, {lighting}, pipeline {total:.1f} s (slowest: {slow}); detections "
               f"phone {n['phone JPEG']}, mine {n['my ISP']}, raw {n['raw minimal']}"
-              + ("" if corr > 0.5 else f"; WARNING orientation match only {corr:.2f}"))
+              + ("" if align["scale"] < 1.05 else f"; JPEG zoomed x{align['scale']:.2f}")
+              + ("" if corr > 0.5 else f"; WARNING JPEG match only {corr:.2f}"))
     info = pd.DataFrame(all_info)
     dets = pd.concat(all_det, ignore_index=True) if all_det else pd.DataFrame(columns=det.COLUMNS + ["scene", "version"])
     entries.update(detector_summary(args, info, dets, out_dir, data, denoiser_name))

@@ -10,9 +10,11 @@ None of these is ground truth (the assignment says so). Two references are used,
   hand labels    which COCO classes are actually in each scene (misc/detector_scenes.csv, `objects`):
                  the fraction of them found is a weak ground truth of presence, independent of any ISP
 
-Images are oriented to the JPEG's displayed orientation (find_rotation) and shrunk so the long side is
-DETECT_LONG_SIDE before detection, the same for every version: Faster R-CNN resizes its input to an
-800-px short side internally, so detail beyond that never reaches it, and the smaller copy saves memory.
+Images are shrunk so the long side is DETECT_LONG_SIDE, then every version of a scene is turned and
+cropped to exactly what the phone's JPEG shows (find_alignment, to_reference_frame): the raw frame is
+the whole 4:3 sensor in sensor orientation, while the JPEG is upright and may be cropped (16:9) or
+zoomed. Faster R-CNN resizes its input to an 800-px short side internally, so detail beyond that
+never reaches it, and the smaller copy saves memory.
 
 Assignment text paraphrased from Prof. James McNames' Project 2 assignment, Part C. The COCO class list
 is in my_library.coco. Written with help from Claude (Anthropic).
@@ -110,41 +112,103 @@ def shrink(img, long_side=DETECT_LONG_SIDE):
     return cv2.resize(np.asarray(img, np.float32), (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
 
 
-def find_rotation(img, ref, size=96):
-    """Quarter turns k (np.rot90(img, k)) that make img look most like ref.
+ALIGN_METHOD = "rotate, zoom, crop (template matching)"    # recorded per scene; a change invalidates the cache
+WORK_WIDTH = 336         # px: the phone JPEG's width for the coarse search (1344 / 4)
+WIDTH_RATIOS = np.geomspace(1.0, 4.0, 60)   # my turned width / the JPEG's width, tried in the search
 
-    The raw file is in sensor orientation; the phone's JPEG is shown upright, so a portrait shot needs a
-    quarter turn. Both are reduced to gray, size x size, and each k whose aspect ratio fits ref's within
-    10% is scored by the correlation of their mean-removed values; the best k wins. Display images of the
-    same scene correlate strongly even with different tone curves.
+
+def _gray(img, sigma):
+    """Mean of the color channels, lightly blurred: tone curves and noise differ between versions."""
+    g = np.asarray(img, np.float32).mean(-1)
+    return cv2.GaussianBlur(g, (0, 0), sigma) if sigma else g
+
+
+def find_alignment(img, ref, ratios=WIDTH_RATIOS, work_width=WORK_WIDTH):
+    """Where the phone JPEG `ref` sits in my image `img`: quarter turns, zoom and crop offset.
+
+    The raw file is in sensor orientation and covers the whole 4:3 sensor; the phone's JPEG is upright
+    and may be a crop of it (Lightroom's 16:9 setting keeps the full width; a digitally zoomed shot
+    keeps a smaller centered region). For each quarter turn k and width ratio z (WIDTH_RATIOS), my
+    turned image is resized so its width is z times the JPEG's, and the JPEG is slid over it
+    (cv2.matchTemplate, normalized correlation of mean-removed gray values, which ignores the two
+    images' different tone curves). Coarse search at work_width; then, at full size, every integer
+    width within ~1.5% of the coarse one is tried with the offset searched a few pixels around the
+    coarse position, so the crop is placed to the pixel. Combinations where the JPEG does not fit
+    inside the resized image are skipped.
 
     Returns
     -------
-    (k, correlation) : int in 0..3 and the winning correlation (low = suspicious match).
+    dict with
+        k            quarter turns (0..3)
+        width_ratio  width of my turned image, resized to the JPEG's pixel scale, / the JPEG's width:
+                     how much wider than the JPEG's view my frame is (1 for a full-width 16:9
+                     landscape crop, 4/3 for the same crop of a portrait shot)
+        scale        magnification applied to my image to reach the JPEG's pixel scale: 1 when both
+                     were shrunk from the same sensor width, > 1 for a digitally zoomed JPEG
+        x0, y0       the JPEG's top-left corner in my turned, rescaled image (JPEG pixels)
+        corr         the best normalized correlation; low means no trustworthy match
     """
-    gray = lambda a: cv2.resize(np.asarray(a, np.float32).mean(-1), (size, size), interpolation=cv2.INTER_AREA).ravel()
-    r = gray(ref)
-    r = r - r.mean()
-    best = (0, -np.inf)
-    ar = ref.shape[1] / ref.shape[0]
+    hr, wr = ref.shape[:2]
+    f = work_width / wr
+    ref_small = _gray(cv2.resize(np.asarray(ref, np.float32), (work_width, round(hr * f)),
+                                 interpolation=cv2.INTER_AREA), 1.0)
+    best = {"k": 0, "width_ratio": 1.0, "scale": 1.0, "x0": 0, "y0": 0, "corr": -np.inf}
     for k in range(4):
-        cand = np.rot90(img, k)
-        if abs(cand.shape[1] / cand.shape[0] / ar - 1) > 0.10:
+        rot = np.ascontiguousarray(np.rot90(img, k))
+        for z in ratios:
+            w = round(work_width * z)
+            h = round(rot.shape[0] * w / rot.shape[1])
+            if w < ref_small.shape[1] or h < ref_small.shape[0]:
+                continue
+            cand = _gray(cv2.resize(rot, (w, h), interpolation=cv2.INTER_AREA), 1.0)
+            _, c, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cand, ref_small, cv2.TM_CCOEFF_NORMED))
+            if c > best["corr"]:
+                best = {"k": k, "width_ratio": float(z), "scale": round(wr * z) / rot.shape[1],
+                        "x0": round(x / f), "y0": round(y / f), "corr": float(c)}
+    if not np.isfinite(best["corr"]):
+        return best
+    # Refine at full size: every integer width within a few pixels of the coarse one (the coarse grid
+    # steps by ~2.4% in width), and the offset within a few pixels of the coarse position.
+    rot_w = np.rot90(img, best["k"]).shape[1]
+    w0, pad, ref_g = round(wr * best["width_ratio"]), round(2 / f) + 2, _gray(ref, 0)
+    step = max(4, round(0.015 * w0))
+    fine = None
+    for w in range(max(w0 - step, wr), w0 + step + 1):
+        full = resized_turn(img, best["k"], w / wr, wr)
+        x_lo, y_lo = max(round(best["x0"] * w / w0) - pad, 0), max(round(best["y0"] * w / w0) - pad, 0)
+        region = full[y_lo:y_lo + hr + 2 * pad, x_lo:x_lo + wr + 2 * pad]
+        if region.shape[0] < hr or region.shape[1] < wr:
             continue
-        g = gray(cand)
-        g = g - g.mean()
-        c = float(g @ r / (np.linalg.norm(g) * np.linalg.norm(r) + 1e-12))
-        if c > best[1]:
-            best = (k, c)
-    return best
+        _, c, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(_gray(region, 0), ref_g, cv2.TM_CCOEFF_NORMED))
+        if fine is None or c > fine["corr"]:
+            fine = {"k": best["k"], "width_ratio": w / wr, "scale": w / rot_w, "x0": x_lo + x, "y0": y_lo + y,
+                    "corr": float(c)}
+    return fine if fine is not None else best
 
 
-def to_reference_frame(img, k, shape):
-    """Rotate by k quarter turns and resize to `shape` (h, w): the frame the phone JPEG is detected in."""
+def resized_turn(img, k, width_ratio, ref_width):
+    """img turned by k quarter turns and resized so its width is width_ratio x ref_width (no resampling
+    when that is already its width)."""
     rot = np.ascontiguousarray(np.rot90(img, k))
-    if rot.shape[:2] == tuple(shape):
+    w = round(ref_width * width_ratio)
+    if w == rot.shape[1]:
         return rot
-    return cv2.resize(rot, (shape[1], shape[0]), interpolation=cv2.INTER_AREA)
+    return cv2.resize(rot, (w, round(rot.shape[0] * w / rot.shape[1])), interpolation=cv2.INTER_AREA)
+
+
+def to_reference_frame(img, align, shape):
+    """My image cut to exactly what the phone JPEG shows: turned, resized by the zoom, cropped to `shape`.
+
+    Same geometry for every version of a scene (it is found once, on "my ISP"), so detections in any
+    version and in the JPEG are in the same pixel coordinates. Nothing is stretched: the aspect ratio
+    is kept and the parts of the sensor outside the JPEG are cut away.
+    """
+    full = resized_turn(img, align["k"], align["width_ratio"], shape[1])
+    y0, x0 = align["y0"], align["x0"]
+    out = full[y0:y0 + shape[0], x0:x0 + shape[1]]
+    if out.shape[:2] != tuple(shape):
+        raise ValueError(f"crop {out.shape[:2]} at ({y0}, {x0}) does not fit {shape} in an image of {full.shape[:2]}")
+    return np.ascontiguousarray(out)
 
 
 # ---------------------------------------------------------------------------

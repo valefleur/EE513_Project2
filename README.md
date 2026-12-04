@@ -1,4 +1,5 @@
 # EE513_Project2
+
 Build an image processing pipeline
 
 ## Project 2: an image signal processor from raw
@@ -55,16 +56,15 @@ held-out frames. Both networks have the same architecture, training steps, seed 
 differs:
 
 - **Supervised:** clean detector scenes plus synthetic noise from my measured Poisson-Gaussian
-  model (conversion gain and read noise). That model assumes *white* noise: independent pixels,
+  model (conversion gain and read noise). That model assumes _white_ noise: independent pixels,
   a flat noise power spectrum.
 - **N2N:** pairs of real noisy frames from windows of the still-life bursts, left and right of the
-  test crop. No clean image, and no noise model: the network learns an *implicit* one from the
+  test crop. No clean image, and no noise model: the network learns an _implicit_ one from the
   frames themselves.
 
 The real raw noise is not white. Neighboring pixels in the scene-free difference of two frames are
-correlated by about +0.03 to +0.14. The sign matters: sharpening makes neighbor correlation
-*negative* (an unsharp mask subtracts a blurred copy), while smoothing or interpolation makes it
-*positive*. So the cause is some smoothing step in Lightroom's raw processing, not sharpening.
+correlated by about +0.03 to +0.14. The sign matters: smoothing or interpolation makes neighbor
+correlation _positive_ so the cause is some smoothing step in Lightroom's raw processing.
 
 My explanation is that the supervised network never saw correlated noise, so it lets the
 correlated part through, while N2N learned it from real frames. But a second explanation fits too:
