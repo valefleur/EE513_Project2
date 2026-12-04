@@ -166,16 +166,105 @@ def make_sampler(cleans, levels):
     return sampler
 
 
-def train(cleans, levels, steps=STEPS, batch=BATCH, patch=PATCH, seed=SEED, device="cpu", progress=None):
-    """Build a fresh 4-channel SmallDnCNN and train it on synthetic pairs (MSE, Adam; HW7's loop).
+def train(cleans, levels, steps=STEPS, batch=BATCH, patch=PATCH, seed=SEED, device="cpu", progress=None,
+          sampler=None):
+    """Build a fresh 4-channel SmallDnCNN and train it (MSE, Adam; HW7's loop).
+
+    Default: synthetic pairs from clean images and the noise levels (make_sampler). With `sampler`
+    (e.g. make_pair_sampler for Noise2Noise), cleans and levels are ignored and that sampler's
+    patches are used; everything else, the architecture, steps, batch and optimizer, is the same.
 
     Returns (net, info): info from denoiser.train_denoiser plus n_pairs = steps x batch.
     """
     net = dn.build_denoiser(DEPTH, CHANNELS, seed, c_io=4)
+    sampler = sampler if sampler is not None else make_sampler(cleans, levels)
     info = dn.train_denoiser(net, None, None, steps, batch, patch, np.random.default_rng(seed), lr=LR,
-                             device=device, progress=progress, sampler=make_sampler(cleans, levels))
+                             device=device, progress=progress, sampler=sampler)
     info["n_pairs"] = steps * batch
     return net, info
+
+
+# ---------------------------------------------------------------------------
+# Noise2Noise: real noisy targets, no clean image (the ambition item)
+# ---------------------------------------------------------------------------
+
+def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1)):
+    """Noise2Noise training pairs from one aligned burst: (frame i, frame i + 1), both noisy.
+
+    Lehtinen et al. (2018), "Noise2Noise: Learning Image Restoration without Clean Data": with an
+    MSE loss the network learns E[target | input]; if the target is the same scene with noise of
+    zero mean, independent of the input's, that expectation is the clean scene, so no clean image
+    is needed. Here, for consecutive frames i, j = i + 1 not in `exclude`:
+        input   raw[i], frame i as loaded: never resampled, so its noise is the noise the network
+                will meet at test time (the scored frames are unwarped too)
+        target  frame j aligned to frame 0 (stack[j]) and moved onto frame i's grid
+                (burst.shift_to_frame), then divided by its brightness relative to frame i
+                (pair_gains: outdoor light drifts between frames, which would bias the expectation). The two resamplings smooth the target's noise, which only lowers
+                its variance; its mean, and so what the network learns, is unchanged.
+    Both are stabilized with the burst's model (stabilize), the same domain as the supervised
+    network. One caveat, stated: the stabilizing transform is nonlinear, so the mean of a
+    stabilized noisy target is not exactly the stabilized clean value; the generalized Anscombe
+    transform's 3a^2/8 term makes the difference small except at the lowest counts (Makitalo &
+    Foi 2013). `exclude` keeps the noise-model frame and the scored frames out of training.
+    A border of the largest shift is cut off, where the shifted target has no real data.
+
+    Parameters
+    ----------
+    stack, raw : (N, 4, h, w) aligned and unwarped linear frames (burst.aligned_frames(keep_raw=True)).
+    shifts : (N, 2) the frames' shifts.
+    a, b : the burst's noise model (linear units).
+    exclude : frame indices never used.
+
+    Returns
+    -------
+    list of (input, target) float32 (4, h', w') pairs in the network's domain.
+    """
+    use = [k for k in range(stack.shape[0]) if k not in set(exclude)]
+    e = max(1, int(np.ceil(np.abs(np.asarray(shifts)).max())))
+    cut = (slice(None), slice(e, -e), slice(e, -e))
+    pairs = []
+    for i, j in zip(use[:-1], use[1:]):
+        x = raw[i].astype(np.float64)
+        t = bu.shift_to_frame(stack[j], *shifts[i]).astype(np.float64)
+        t = t / pair_gains(t, x)[:, None, None]
+        pairs.append((stabilize(x[cut], a, b)[0], stabilize(t[cut], a, b)[0]))
+    return pairs
+
+
+def pair_gains(t, x, low=0.05, high=0.9):
+    """Brightness of frame t relative to frame x, per plane, when BOTH are noisy: sum(t) / sum(x).
+
+    noise_iso.frame_gains fits t = g x by least squares through 0, which suits a quiet reference
+    (a burst mean) but is biased low when x is a single noisy frame: E[sum t x] = g sum c^2 while
+    E[sum x^2] = sum c^2 + sum var, so g shrinks by c^2 / (c^2 + var) (regression dilution;
+    about 0.5% at ISO 2000). The ratio of sums has no such term to first order. Pixels are chosen
+    on (t + x) / 2, symmetric in the two frames, so the selection favors neither.
+
+    Returns array of 4 gains (1.0 for a plane with no pixel in range).
+    """
+    g = []
+    for c in range(t.shape[0]):
+        m = ((t[c] + x[c]) / 2 > low) & ((t[c] + x[c]) / 2 < high)
+        g.append(float(t[c][m].sum() / x[c][m].sum()) if m.any() else 1.0)
+    return np.asarray(g)
+
+
+def make_pair_sampler(pairs):
+    """A train_denoiser sampler over ready-made (input, target) pairs: random pair (in proportion to
+    its area), random patch at the same place in both. Returns sampler(rng, batch, patch) ->
+    (target, noisy) float32 (batch, 4, patch, patch), the order train_denoiser expects."""
+    areas = np.array([p[0].shape[1] * p[0].shape[2] for p in pairs], float)
+    p_pair = areas / areas.sum()
+
+    def sampler(rng, batch, patch):
+        x = np.empty((batch, 4, patch, patch), np.float32)
+        y = np.empty_like(x)
+        for n, k in enumerate(rng.choice(len(pairs), batch, p=p_pair)):
+            inp, tgt = pairs[k]
+            r, c = rng.integers(0, inp.shape[1] - patch + 1), rng.integers(0, inp.shape[2] - patch + 1)
+            x[n], y[n] = tgt[:, r:r + patch, c:c + patch], inp[:, r:r + patch, c:c + patch]
+        return x, y
+    return sampler
 
 
 def save_model(net, path, meta_info):

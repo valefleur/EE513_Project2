@@ -190,9 +190,9 @@ def test_part_b_end_to_end_on_a_synthetic_sample(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(project2.lrn, "clean_planes_from_raw", lambda *a, **k: (clean, 64))
     out, model = tmp_path / "out", tmp_path / "models" / "m.pt"
     assert project2.main(["--part-b", "--sample-burst", str(burst), "--output", str(out), "--expected-lens", "any",
-                          "--train-steps", "30", "--model", str(model)]) == 0
+                          "--train-steps", "30", "--model", str(model), "--n2n-model", str(tmp_path / "none.pt")]) == 0
     summary = pd.read_csv(out / "partB" / "partB_summary.csv")
-    assert set(summary.method) == {"noisy", "NLM", "DnCNN", "DnCNN - NLM"}
+    assert set(summary.method) == {"noisy", "NLM", "DnCNN", "DnCNN - NLM"}    # no N2N unless asked or committed
     for name in ("partB_denoise.txt", "partB_scores.csv", "partB_training_loss.png", "partB_runtime.csv",
                  "partB_crop_dncnn_loses.png", "partB_crop_dncnn_wins.png", "partB_dncnn.pt"):
         assert (out / "partB" / name).exists(), name
@@ -317,3 +317,109 @@ def test_aligned_frames_keep_raw_returns_the_frames_as_loaded():
     np.testing.assert_array_equal(raw, stack)
     np.testing.assert_array_equal(aligned[0], stack[0])
     assert shifts.shape == (3, 2)
+
+
+# ---------------------------------------------------------------------------
+# Noise2Noise (ambition item)
+# ---------------------------------------------------------------------------
+
+def burst_with_drift(n=10, seed=12):
+    """A static scene, n Poisson-Gaussian frames, frame 7 two percent brighter (outdoor light drift)."""
+    rng = np.random.default_rng(seed)
+    scene = np.stack([texture((80, 96), rng) for _ in range(4)])
+    frames = np.stack([lrn.poisson_gaussian(scene, A, B, rng) for _ in range(n)]).astype(np.float32)
+    frames[7] *= 1.02
+    return scene, frames
+
+
+def test_n2n_pairs_use_unscored_consecutive_frames_with_independent_noise():
+    """Frames 0-4 never appear; pairs are consecutive; the target's noise is independent of the
+    input's (correlation ~ 0) and its brightness matches the input's after the drift is divided out."""
+    scene, frames = burst_with_drift()
+    shifts = np.zeros((len(frames), 2))
+    pairs = lrn.n2n_pairs(frames, frames, shifts, A, B)
+    assert len(pairs) == 4                                    # (5,6) (6,7) (7,8) (8,9)
+    clean = lrn.stabilize(scene[:, 1:-1, 1:-1], A, B)[0]
+    for x, t in pairs:
+        assert x.shape == t.shape == clean.shape
+        assert abs(np.corrcoef((x - clean).ravel(), (t - clean).ravel())[0, 1]) < 0.03
+        assert abs(np.mean(t - x)) < 0.002                     # 2% drift (~0.03 here) divided out
+    inp7 = pairs[2][0]                                         # frame 7 is the INPUT of pair (7, 8): kept as is
+    assert np.mean(inp7 - clean) > 0.005       # 2% brighter ~ 1% after the square-root transform (se ~ 0.0003)
+
+
+def test_pair_gains_are_unbiased_where_least_squares_is_not():
+    """Two noisy frames of one scene, the second 2% brighter: the ratio of sums recovers 1.02; the
+    least-squares fit against a noisy reference (noise_iso.frame_gains) reads low by about
+    var / c^2 (regression dilution), which is why n2n_pairs does not use it."""
+    rng = np.random.default_rng(17)
+    scene = np.full((4, 300, 300), 0.1)
+    a = 4e-3                                                  # strong noise makes the dilution visible
+    x, t = (lrn.poisson_gaussian(scene, a, 0.0, rng) * g for g in (1.0, 1.02))
+    np.testing.assert_allclose(lrn.pair_gains(t, x), 1.02, atol=0.003)
+    dilution = 1 / (1 + a * 0.1 / 0.1 ** 2)                   # c^2 / (c^2 + var), var = a c
+    np.testing.assert_allclose(lrn.nx.frame_gains(t, x), 1.02 * dilution, atol=0.006)
+
+
+def test_pair_sampler_cuts_the_same_place_from_input_and_target():
+    inp = np.random.default_rng(13).random((4, 40, 50)).astype(np.float32)
+    target, noisy = lrn.make_pair_sampler([(inp, inp + 1.0)])(np.random.default_rng(14), 8, 16)
+    assert target.shape == noisy.shape == (8, 4, 16, 16)
+    np.testing.assert_allclose(target - noisy, 1.0, atol=1e-6)
+
+
+def test_noise2noise_approaches_supervised_training():
+    """Known result (Lehtinen et al. 2018): with zero-mean, independent target noise, training on noisy
+    targets reaches about the same denoiser as training on clean ones. Same textures, same noise, same
+    steps: N2N's error must be well below the input's and within 1.6x the supervised error."""
+    rng = np.random.default_rng(15)
+    scenes = [np.stack([texture((96, 96), rng, 3.0) for _ in range(4)]) for _ in range(2)]
+    clean = [lrn.stabilize(s, A, B)[0] for s in scenes]
+    noisy = lambda s: lrn.stabilize(lrn.poisson_gaussian(s, A, B, rng), A, B)[0]
+    n2n = [(noisy(s), noisy(s)) for s in scenes for _ in range(6)]           # noisy input, noisy target
+    sup = [(noisy(s), c) for s, c in zip(scenes, clean) for _ in range(6)]   # noisy input, clean target
+    net_n2n, _ = lrn.train(None, None, steps=300, batch=16, patch=32, sampler=lrn.make_pair_sampler(n2n))
+    net_sup, _ = lrn.train(None, None, steps=300, batch=16, patch=32, sampler=lrn.make_pair_sampler(sup))
+    truth = np.stack([texture((64, 64), rng, 3.0) for _ in range(4)])
+    y = lrn.poisson_gaussian(truth, A, B, rng).astype(np.float32)
+    err = lambda net: float(np.mean((lrn.learned_denoise_planes(y, A, B, net=net) - truth) ** 2))
+    e_in = float(np.mean((y - truth) ** 2))
+    assert err(net_n2n) < 0.7 * e_in and err(net_n2n) < 1.6 * err(net_sup)
+
+
+def test_n2n_training_windows_avoid_the_test_crop():
+    test = ((project2.FULL_PLANE_SHAPE[1] - project2.PARTB_CROP) // 2,
+            (project2.FULL_PLANE_SHAPE[1] + project2.PARTB_CROP) // 2)
+    for c in project2.N2N_COLS:
+        assert c >= 0 and c + project2.N2N_WINDOW <= project2.FULL_PLANE_SHAPE[1]
+        assert c + project2.N2N_WINDOW <= test[0] or c >= test[1]
+
+
+def test_part_b_with_noise2noise_end_to_end(tmp_path, monkeypatch):
+    """--n2n on a 10-frame synthetic sample: frames 5-9 give 4 training pairs; N2N is scored with the
+    others, compared with the supervised DnCNN, and its model is never written to the committed path."""
+    monkeypatch.setattr(project2.cal, "CAL_DIR", tmp_path / "no_calibration")
+    monkeypatch.setattr(lrn, "LearnedPerceptualImagePatchSimilarity", FakeLPIPS)
+    rng = np.random.default_rng(16)
+    scene = np.stack([texture((128, 128), rng, 2.0) for _ in range(4)])
+    black, span = 527.45, 4095 - 527.45
+    frames = [bu.planes_to_mosaic(np.clip(black + lrn.poisson_gaussian(scene, A, B, rng) * span, 0, 4095))
+              .round().astype(np.uint16) for _ in range(10)]
+    burst = tmp_path / "burst.npy"
+    sd.save_burst_sample(np.stack(frames), {"cfa_pattern": "RGGB", "files": [f"F{k}" for k in range(10)],
+                                            "lens_model": "synthetic", "iso": 2000, "source_dir": "synthetic",
+                                            "origin_plane_row_col": [0, 0], "camera_cfa_pattern": "RGGB",
+                                            "full_frame_shape": [256, 256]}, burst)
+    clean = np.stack([texture((200, 200), rng, 2.0) for _ in range(4)])
+    monkeypatch.setattr(project2.lrn, "clean_planes_from_raw", lambda *a, **k: (clean, 64))
+    out, n2n_model = tmp_path / "out", tmp_path / "models" / "n2n.pt"
+    assert project2.main(["--part-b", "--n2n", "--sample-burst", str(burst), "--output", str(out),
+                          "--expected-lens", "any", "--train-steps", "30", "--model", str(tmp_path / "m.pt"),
+                          "--n2n-model", str(n2n_model)]) == 0
+    summary = pd.read_csv(out / "partB" / "partB_summary.csv")
+    assert {"N2N", "N2N - DnCNN"} <= set(summary.method)
+    for name in ("partB_dncnn_n2n.pt", "partB_n2n_training_loss.png", "partB_n2n_training_loss.csv"):
+        assert (out / "partB" / name).exists(), name
+    assert not n2n_model.exists()
+    _, meta = lrn.load_model(out / "partB" / "partB_dncnn_n2n.pt")
+    assert meta["n_frame_pairs"] == 4 and meta["disjoint_from_test"] is False
