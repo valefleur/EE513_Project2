@@ -27,6 +27,7 @@ and the mean is moved onto them (burst_pairs, review R1).
 Assignment text paraphrased from Prof. James McNames' Project 2 assignment, Part B. Written
 with help from Claude (Anthropic).
 """
+import cv2
 import numpy as np
 import pandas as pd
 import torch
@@ -194,7 +195,7 @@ def n2n_target_bias(a, rho=1.0):
     return -rho * a / 4.0
 
 
-def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1)):
+def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1), interpolation=cv2.INTER_LINEAR):
     """Noise2Noise training pairs from one aligned burst: (frame i, frame i + 1), both noisy.
 
     Lehtinen et al. (2018), "Noise2Noise: Learning Image Restoration without Clean Data": with an
@@ -206,10 +207,11 @@ def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1)):
         target  frame j aligned to frame 0 (stack[j]) and moved onto frame i's grid
                 (burst.shift_to_frame), then divided by its brightness relative to frame i
                 (pair_gains: outdoor light drifts between frames, which would bias the expectation).
-                The two bilinear resamplings smooth the target's noise, lowering its variance by
-                a factor rho <= 1, which leaves the noise's mean at zero. They also blur the
-                target's scene, so the expected target is the blurred scene and the network learns
-                some of that blur (review R17, open).
+                With bilinear interpolation the two resamplings smooth the target's noise
+                (variance x rho <= 1, mean still zero) and also blur its scene, so the expected
+                target is the blurred scene and the network learns that blur. With
+                interpolation=burst.FOURIER (project2.py's default) both steps are all-pass: rho =
+                1 and the expected target is the scene itself (review R17).
     Both are stabilized with the burst's model (stabilize), the same domain as the supervised
     network. The stabilizing transform f is concave, so a noisy target's stabilized mean sits
     below f(clean) (Jensen): to second order E[f(t)] = f(x) + f''(x) var(t) / 2. For
@@ -224,7 +226,8 @@ def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1)):
 
     Parameters
     ----------
-    stack, raw : (N, 4, h, w) aligned and unwarped linear frames (burst.aligned_frames(keep_raw=True)).
+    stack, raw : (N, 4, h, w) aligned and unwarped linear frames (burst.aligned_frames(keep_raw=True)),
+        stack aligned with the same `interpolation`.
     shifts : (N, 2) the frames' shifts.
     a, b : the burst's noise model (linear units).
     exclude : frame indices never used.
@@ -239,7 +242,7 @@ def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1)):
     pairs = []
     for i, j in zip(use[:-1], use[1:]):
         x = raw[i].astype(np.float64)
-        t = bu.shift_to_frame(stack[j], *shifts[i]).astype(np.float64)
+        t = bu.shift_to_frame(stack[j], *shifts[i], interpolation).astype(np.float64)
         t = t / pair_gains(t, x)[:, None, None]
         pairs.append((stabilize(x[cut], a, b)[0], stabilize(t[cut], a, b)[0]))
     return pairs
@@ -299,7 +302,7 @@ def load_model(path):
 # Real test pairs
 # ---------------------------------------------------------------------------
 
-def truth_frames(shifts, k, n):
+def truth_frames(shifts, k, n, interpolation=cv2.INTER_LINEAR):
     """The n that noise_model_from_burst should use for frame k when its truth was resampled.
 
     noise_model_from_burst assumes the truth (mean of the other n - 1 frames) has noise
@@ -314,11 +317,11 @@ def truth_frames(shifts, k, n):
     """
     if shifts is None:
         return n
-    r = sum(bu.resampled_noise_factor(shifts[j], shifts[k]) for j in range(n) if j != k) / (n - 1) ** 2
+    r = sum(bu.resampled_noise_factor(shifts[j], shifts[k], interpolation) for j in range(n) if j != k) / (n - 1) ** 2
     return 1.0 + 1.0 / r
 
 
-def burst_pairs(stack, n_test=TEST_FRAMES, raw=None, shifts=None, floor=None):
+def burst_pairs(stack, n_test=TEST_FRAMES, raw=None, shifts=None, floor=None, interpolation=cv2.INTER_LINEAR):
     """Test pairs and a noise model from one aligned burst, keeping the two apart.
 
     Every scored frame is compared with the mean of all the other frames (leave-one-out),
@@ -335,12 +338,16 @@ def burst_pairs(stack, n_test=TEST_FRAMES, raw=None, shifts=None, floor=None):
         noise model: frame 0, the only frame never resampled, against the mean of the others on
         its own grid; n corrected for the quieter, resampled others (truth_frames).
         scored: frames 1..n_test as loaded, each against the leave-one-out mean moved onto its
-        grid (burst.shift_to_frame). The mean carries 1/(n - 1) of a frame's noise, so moving
-        it costs little noise; it does blur its scene by the sub-pixel shift, which lowers
-        every method's score alike.
+        grid (burst.shift_to_frame). With bilinear interpolation this blurs the truth's scene,
+        which does NOT lower every method alike: it favors smoother outputs (review R17; on the
+        sample, DnCNN - NLM +0.11 dB raw against a bilinear truth, -1.05 dB against an
+        all-pass one). With interpolation=burst.FOURIER (project2.py's default) the alignment
+        and the move are all-pass: no blur, and the truth's noise is exactly 1/(n - 1) of a
+        frame's.
     resample the frames (no raw; --no-shift-truth, the original construction)
-        noise model: the last frame, resampled; scored: frames 0..n_test-1, resampled. K
-        reads low by the factor above (on the sample burst, 6-38% per frame).
+        noise model: the last frame, resampled; scored: frames 0..n_test-1, resampled. With
+        bilinear interpolation K reads low by the factor above (on the sample burst, 6-38% per
+        frame); a Fourier shift leaves the noise as it was.
 
     Parameters
     ----------
@@ -350,6 +357,7 @@ def burst_pairs(stack, n_test=TEST_FRAMES, raw=None, shifts=None, floor=None):
         aligned_frames(..., keep_raw=True), cropped like stack; both or neither.
     floor : calibration.read_noise_floor dict for this ISO, or None. Given, b is fixed at the
         dark frames' value and only a is fitted (burst.noise_model_from_burst).
+    interpolation : cv2 flag or burst.FOURIER; the one `stack` was aligned with.
 
     Returns
     -------
@@ -367,13 +375,13 @@ def burst_pairs(stack, n_test=TEST_FRAMES, raw=None, shifts=None, floor=None):
     def pair(k):
         t = (total - stack[k]) / (n - 1)
         if shift_truth:
-            return raw[k].astype(np.float64), bu.shift_to_frame(t, *shifts[k]).astype(np.float64)
+            return raw[k].astype(np.float64), bu.shift_to_frame(t, *shifts[k], interpolation).astype(np.float64)
         return stack[k].astype(np.float64), t
 
     model_frame, scored = (0, range(1, n_test + 1)) if shift_truth else (n - 1, range(n_test))
     s, t = pair(model_frame)
     g = nx.frame_gains(s, t)
-    model = bu.noise_model_from_burst(s / g[:, None, None], t, truth_frames(shifts, model_frame, n),
+    model = bu.noise_model_from_burst(s / g[:, None, None], t, truth_frames(shifts, model_frame, n, interpolation),
                                       b_fixed=floor["b"] if floor else None, b_sd=floor["b_sd"] if floor else 0.0)
     pairs = []
     for k in scored:

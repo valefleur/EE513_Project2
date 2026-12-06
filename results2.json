@@ -7,78 +7,78 @@
   "demosaic_reference_frames_averaged": 20,
   "n_demosaic_test_images": 1,
   "demosaic_psnr_bilinear_db": [
-    40.458,
-    0.706
+    39.842,
+    0.713
   ],
   "demosaic_psnr_mhc_db": [
-    40.376,
-    0.684
+    39.767,
+    0.691
   ],
   "demosaic_ssim_bilinear": [
-    0.9712,
-    0.00271
+    0.9678,
+    0.00301
   ],
   "demosaic_ssim_mhc": [
-    0.96802,
-    0.00272
+    0.96473,
+    0.00297
   ],
   "_comment_ablation": "Cost in PSNR of moving or removing each stage, against the correct pipeline. Positive means the correct order is better. At least three stages.",
   "ablation_stage_1_name": "black level",
   "ablation_stage_1_change": "moved after defect correction and lens shading",
   "ablation_stage_1_psnr_cost_db": [
     17.793,
-    0.601
+    0.59
   ],
   "ablation_stage_2_name": "white balance",
   "ablation_stage_2_change": "swapped with demosaicing (gains applied to RGB after MHC)",
   "ablation_stage_2_psnr_cost_db": [
-    3.155,
+    3.011,
     0.125
   ],
   "ablation_stage_3_name": "sharpening",
   "ablation_stage_3_change": "moved first, before black level (unsharp mask per Bayer plane on raw DN)",
   "ablation_stage_3_psnr_cost_db": [
-    0.728,
-    0.036
+    0.627,
+    0.034
   ],
   "_comment_denoise": "Ground truth is the averaged burst. Report the residual noise you estimate is left in it.",
-  "denoise_reference": "leave-one-out mean of the other 19 aligned frames of a static scene (set3_ISO2000, central 1016 x 1016 px), shifted onto each unwarped test frame",
+  "denoise_reference": "leave-one-out mean of the other 19 aligned frames of a static scene (set3_ISO2000, central 1000 x 1000 px), shifted onto each unwarped test frame",
   "denoise_ground_truth_frames_averaged": 19,
   "denoise_reference_residual_noise_dn": [
-    5.298,
-    1.209
+    5.731,
+    1.272
   ],
   "denoise_test_iso": 2000,
   "n_denoise_test_pairs": 4,
   "denoise_psnr_noisy_db": [
-    28.8262,
-    0.081
+    29.2675,
+    0.1327
   ],
   "denoise_classical_method": "non-local means on the Bayer planes after a variance-stabilizing transform (OpenCV, h = 2.0 noise sd)",
   "denoise_psnr_classical_db": [
-    29.0972,
-    0.097
+    29.5279,
+    0.1431
   ],
   "denoise_ssim_classical": [
-    0.903,
-    0.0023
+    0.9069,
+    0.003
   ],
   "denoise_psnr_learned_db": [
-    30.7526,
-    0.1181
+    30.4204,
+    0.1532
   ],
   "denoise_ssim_learned": [
-    0.9367,
-    0.0014
+    0.93,
+    0.0019
   ],
   "perceptual_metric_name": "LPIPS (AlexNet, torchmetrics), per tile",
   "perceptual_classical": [
-    0.0581,
-    0.0037
+    0.0474,
+    0.0039
   ],
   "perceptual_learned": [
-    0.0439,
-    0.0014
+    0.0422,
+    0.0016
   ],
   "_comment_model": "The learned stage itself.",
   "learned_model_architecture": "DnCNN, 6 conv layers (3 x 3), 32 channels, residual; 4 Bayer planes in/out, variance-stabilized input",
@@ -92,12 +92,12 @@
   ],
   "training_loss": "mean squared error in the variance-stabilized domain",
   "conversion_gain_used_dn_per_e": [
-    2.2909,
-    0.0357
+    2.3409,
+    0.0072
   ],
   "read_noise_used_e": [
-    1.58,
-    0.025
+    1.546,
+    0.005
   ],
   "_comment_latency": "Mean over repeated runs with a spread, first run discarded.",
   "export_format": "ONNX",

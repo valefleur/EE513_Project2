@@ -46,6 +46,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
+import cv2
 import numpy as np
 import pandas as pd
 import torch
@@ -94,6 +95,7 @@ STILL_LIFE_BURSTS = PROJECT2_IMAGES / "Still-Life/stable"
 DEMOSAIC_BURST_DIR = STILL_LIFE_BURSTS / "set3_ISO2000"
 PSNR_PEAK = 1.0          # linear light normalized so black = 0 and saturation = 1
 DEMOSAIC_MARGIN = 4      # px excluded on every side: twice the 2-px reach of the 5x5 MHC kernels (HW5)
+ALIGN_EDGE = 4           # extra plane px cut after alignment: a Fourier shift's edge ringing (review R17)
 COSITE_MARGIN = 16       # px, for the Fourier-shifted (co-sited) reference: its edge ringing reaches further
 CROP_SIZE = 96           # px, the magnified crop figure
 
@@ -216,7 +218,13 @@ def full_plane_shape(mosaic_shape, pattern):
     return ((mosaic_shape[0] - dr) // 2, (mosaic_shape[1] - dc) // 2)
 
 
-def burst_average(source, black_level, saturation, recompute=False):
+def align_interp(args):
+    """The resampling used to align burst frames and to move truths (review R17): burst.FOURIER
+    (all-pass, the default) or bilinear (--align bilinear, the construction before R17)."""
+    return bu.FOURIER if getattr(args, "align", "fourier") == "fourier" else cv2.INTER_LINEAR
+
+
+def burst_average(source, black_level, saturation, recompute=False, interpolation=None):
     """Aligned four-plane average of a burst (bu.average_burst_planes), cached for the full set.
 
     The full set's cache (source["cache"], .npz) is used only if it was made from the same
@@ -230,18 +238,22 @@ def burst_average(source, black_level, saturation, recompute=False):
     Returns the dict from bu.average_burst_planes, plus "files" (list of file names).
     """
     files, cache = source["files"], source["cache"]
+    interpolation = bu.FOURIER if interpolation is None else interpolation
+    align = "fourier" if interpolation == bu.FOURIER else "bilinear"
     if cache is not None and cache.exists() and not recompute:
         z = np.load(cache, allow_pickle=False)
-        if list(z["files"]) == files and float(z["black"]) == black_level and float(z["sat"]) == saturation:
+        cached_align = str(z["align"]) if "align" in z.files else "bilinear"     # caches before R17 were bilinear
+        if list(z["files"]) == files and float(z["black"]) == black_level and float(z["sat"]) == saturation \
+                and cached_align == align:
             print(f"  burst average loaded from cache {report.rel(cache)} (--recompute to rebuild)")
             out = {k: z[k] for k in ("mean", "mean_even", "mean_odd", "first", "shifts", "responses")}
             out.update(n=int(z["n"]), n_even=int(z["n_even"]), n_odd=int(z["n_odd"]), files=files)
             return out
-    print(f"  aligning and averaging {len(files)} frames (one pass, one frame in memory) ...")
-    out = bu.average_burst_planes(source["frames"]())
+    print(f"  aligning ({align} shifts) and averaging {len(files)} frames (one pass, one frame in memory) ...")
+    out = bu.average_burst_planes(source["frames"](), interpolation)
     if cache is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(cache, files=np.array(files), black=black_level, sat=saturation,
+        np.savez(cache, files=np.array(files), black=black_level, sat=saturation, align=align,
                  **{k: out[k] for k in ("mean", "mean_even", "mean_odd", "first", "shifts", "responses",
                                         "n", "n_even", "n_odd")})
     out["files"] = files
@@ -289,7 +301,7 @@ def run_part0(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     source = part0_source(args)
     lens, isos = source["lens"], source["isos"]
-    avg = burst_average(source, args.black_level, args.saturation, args.recompute)
+    avg = burst_average(source, args.black_level, args.saturation, args.recompute, align_interp(args))
     n = avg["n"]
     edge = bu.valid_margin(avg["shifts"])                  # reflected-border fill from the warps
     crop = (slice(None), slice(edge, -edge), slice(edge, -edge))
@@ -584,7 +596,7 @@ def burst_noise_row(source, args, anchor=None):
     gain stops where BaselineExposure starts (review R1's finding; nx.analog_iso).
     """
     anchor = anchor or k_anchor()
-    avg = bu.average_burst_planes(source["frames"]())
+    avg = bu.average_burst_planes(source["frames"](), align_interp(args))
     n, iso, edge = avg["n"], source["isos"][0], bu.valid_margin(avg["shifts"])
     crop = (slice(None), slice(edge, -edge), slice(edge, -edge))
     first = avg["first"][crop].astype(np.float64)
@@ -821,7 +833,7 @@ def run_part_a(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     calib = cal.load_calibration()
     source = part0_source(args)
-    avg = burst_average(source, args.black_level, args.saturation, args.recompute)
+    avg = burst_average(source, args.black_level, args.saturation, args.recompute, align_interp(args))
     n, iso = avg["n"], source["isos"][0]
     edge = bu.valid_margin(avg["shifts"])
     crop = (slice(None), slice(edge, -edge), slice(edge, -edge))
@@ -1066,17 +1078,21 @@ def train_n2n(args, levels, device, out_dir):
     path = Path(args.n2n_model)
     if path.exists() and not args.retrain:
         net, meta_info = lrn.load_model(path)
-        report.say(f"Noise2Noise model: {report.rel(path)} (trained {meta_info['trained']})", indent=4)
-        return net, meta_info
+        if meta_info.get("align", "bilinear") == args.align:
+            report.say(f"Noise2Noise model: {report.rel(path)} (trained {meta_info['trained']})", indent=4)
+            return net, meta_info
+        report.say(f"Noise2Noise model {report.rel(path)} was trained on {meta_info.get('align', 'bilinear')}-shifted "
+                   f"targets, not {args.align} (review R17): training again", indent=4, hang=4)
     sources, disjoint = n2n_sources(args)
     pairs, used = [], []
     for s in sources:
         lv = levels[levels.iso == s["isos"][0]]
         if lv.empty:
             continue
-        stack, shifts, raw = bu.aligned_frames(s["frames"](), keep_raw=True)
-        e = bu.valid_margin(shifts)
-        p = lrn.n2n_pairs(stack[:, :, e:-e, e:-e], raw[:, :, e:-e, e:-e], shifts, lv.iloc[0].a, lv.iloc[0].b)
+        stack, shifts, raw = bu.aligned_frames(s["frames"](), align_interp(args), keep_raw=True)
+        e = bu.valid_margin(shifts) + ALIGN_EDGE
+        p = lrn.n2n_pairs(stack[:, :, e:-e, e:-e], raw[:, :, e:-e, e:-e], shifts, lv.iloc[0].a, lv.iloc[0].b,
+                          interpolation=align_interp(args))
         pairs += p
         used.append({"burst": s["name"], "iso": s["isos"][0], "origin": s["origin"], "pairs": len(p)})
         del stack, raw
@@ -1091,6 +1107,7 @@ def train_n2n(args, levels, device, out_dir):
                           sampler=lrn.make_pair_sampler(pairs))
     meta_info = {"depth": lrn.DEPTH, "channels": lrn.CHANNELS, "c_io": 4, "vst_unit": lrn.VST_UNIT,
                  "training": "Noise2Noise: frame i (as loaded) -> frame i+1 moved onto its grid",
+                 "align": args.align,
                  "windows": used, "disjoint_from_test": disjoint, "n_frame_pairs": len(pairs),
                  "train_isos": sorted({u["iso"] for u in used}), "steps": steps, "batch": lrn.BATCH,
                  "patch": lrn.PATCH, "n_pairs": info["n_pairs"], "seconds": info["seconds"],
@@ -1105,7 +1122,8 @@ def train_n2n(args, levels, device, out_dir):
                      f"Noise2Noise DnCNN training ({steps} steps, real noisy targets)")
     report.say(f"trained in {info['seconds'] / 60:.1f} min; final loss {info['losses'][-100:].mean():.2e}. With a noisy "
                f"target the loss cannot fall below the target's own noise variance (at most "
-               f"{1 / lrn.VST_UNIT ** 2:.2e}, less after its resampling), so it reads higher than the supervised "
+               f"{1 / lrn.VST_UNIT ** 2:.2e}" + (", less after its bilinear resampling" if args.align == "bilinear" else "")
+               + f"), so it reads higher than the supervised "
                f"loss without meaning worse denoising.", indent=4, hang=4)
     return net, meta_info
 
@@ -1173,15 +1191,15 @@ def run_part_b(args):
     # ---- real bursts: aligned stacks, noise models, test pairs ----
     bursts, levels = [], []
     for source in part_b_sources(args):
-        stack, shifts, raw = bu.aligned_frames(source["frames"](), keep_raw=True)
-        e = bu.valid_margin(shifts)
+        stack, shifts, raw = bu.aligned_frames(source["frames"](), align_interp(args), keep_raw=True)
+        e = bu.valid_margin(shifts) + ALIGN_EDGE
         stack, raw = stack[:, :, e:-e, e:-e], raw[:, :, e:-e, e:-e]
         # Review R1: by default the truth is moved to each unwarped frame (--no-shift-truth: the
         # frames are resampled onto frame 0's grid instead, which quiets their noise).
         iso = source["isos"][0]
         floor = cal.read_noise_floor(calib, iso, span)
-        bp = lrn.burst_pairs(stack, raw=raw, shifts=shifts, floor=floor) if args.shift_truth \
-            else lrn.burst_pairs(stack, floor=floor)
+        bp = lrn.burst_pairs(stack, raw=raw, shifts=shifts, floor=floor, interpolation=align_interp(args)) \
+            if args.shift_truth else lrn.burst_pairs(stack, floor=floor, interpolation=align_interp(args))
         del raw
         m = bp["model"]
         K, K_sd, read_e, read_sd = bu.electrons_from_model(m, span)        # with the a-b covariance (P1's formula)
@@ -1212,7 +1230,12 @@ def run_part_b(args):
                   "moved onto each (--no-shift-truth: the last frame and frames 0-3 resampled onto frame 0's grid, "
                   "which quiets their noise and reads K low)." if args.shift_truth else
                   f"The last frame, and scored frames 0-{lrn.TEST_FRAMES - 1}, resampled onto frame 0's grid "
-                  "(--no-shift-truth), which quiets their noise and reads K low.") + " Above about ISO 430 the analog gain stops and K stops rising: the rest of the ISO is "
+                  "(--no-shift-truth), which quiets their noise and reads K low.")
+               + (" Frames aligned and truths moved with an all-pass Fourier shift (no blur; --align bilinear "
+                  "for the old construction, review R17)." if args.align == "fourier" else
+                  " Bilinear alignment (--align bilinear): the truth is blurred, which favors smooth outputs "
+                  "(review R17).")
+               + " Above about ISO 430 the analog gain stops and K stops rising: the rest of the ISO is "
                "DNG BaselineExposure (review R1, --noise-iso).", indent=4, hang=4)
 
     # ---- the model: load the committed one, or train ----
@@ -1900,6 +1923,9 @@ def build_parser():
     p0.add_argument("--tiles", type=int, nargs=2, default=list(mt.DEFAULT_TILES), metavar=("ROWS", "COLS"),
                     help=f"tiles for the uncertainty (default: {mt.DEFAULT_TILES[0]} {mt.DEFAULT_TILES[1]})")
     p0.add_argument("--recompute", action="store_true", help="ignore the cached burst average")
+    p0.add_argument("--align", choices=("fourier", "bilinear"), default="fourier",
+                    help="resampling for burst alignment and for moving truths (Parts 0, A, B, noise-iso): fourier "
+                         "(all-pass, default) or bilinear (blurs the truth, favoring smooth outputs; review R17)")
 
     pa = p.add_argument_group("calibration and Part A options")
     pa.add_argument("--dark-frames", type=Path, default=DARK_FRAMES_DIR,

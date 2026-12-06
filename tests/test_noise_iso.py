@@ -168,3 +168,26 @@ def test_resampled_noise_factor_matches_white_noise_through_two_warps():
     for a, b in (((0.3, 0.0), (0.0, 0.0)), ((0.3, -0.2), (0.45, 0.1)), ((1.0, 2.0), (0.0, 0.0))):
         y = bu.shift_to_frame(np.stack([bu.undo_shift(x, *a)]), *b)[0][8:-8, 8:-8]
         assert y.var() == pytest.approx(bu.resampled_noise_factor(a, b), rel=0.03), (a, b)
+
+
+def test_fourier_shift_is_exact_for_band_limited_content_and_keeps_white_noise():
+    """Review R17. A band-limited pattern moved by 0.3 px matches the analytic pattern (bilinear
+    leaves an error the size of its blur); white noise keeps its variance; undo_shift and
+    shift_to_frame with FOURIER are inverses; the noise factor is 1."""
+    h = w = 128
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    f = lambda y, x: np.sin(2 * np.pi * 21 * x / w + 0.4) * np.cos(2 * np.pi * 17 * y / h) + 0.3 * np.cos(2 * np.pi * 40 * x / w)
+    img = f(yy, xx).astype(np.float32)
+    want = f(yy - 0.25, xx - 0.3)                       # content moved by (+0.3, +0.25)
+    inner = (slice(16, -16), slice(16, -16))
+    four = bu.fourier_shift_image(img, 0.3, 0.25)
+    bil = bu.undo_shift(img, -0.3, -0.25)
+    assert np.abs(four - want)[inner].max() < 0.02
+    assert np.abs(bil - want)[inner].max() > 0.15                 # bilinear blurs this pattern
+    np.testing.assert_allclose(bu.undo_shift(img, -0.3, -0.25, bu.FOURIER)[inner], four[inner], atol=1e-6)
+    back = bu.shift_to_frame(np.stack([bu.undo_shift(img, 0.3, 0.25, bu.FOURIER)]), 0.3, 0.25, bu.FOURIER)[0]
+    deep = (slice(28, -28), slice(28, -28))              # two shifts: edge ringing (1/distance) reaches further
+    np.testing.assert_allclose(back[deep], img[deep], atol=0.02)
+    noise = np.random.default_rng(3).normal(0, 1, (300, 300)).astype(np.float32)
+    assert bu.undo_shift(noise, 0.5, 0.5, bu.FOURIER)[16:-16, 16:-16].var() == pytest.approx(1.0, rel=0.02)
+    assert bu.resampled_noise_factor((0.5, 0.5), (0.3, 0.1), bu.FOURIER) == 1.0

@@ -5,6 +5,7 @@ Run with:  uv run pytest tests/test_learned.py -q   (needs the 'learning' group)
 import json
 import time
 import types
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
@@ -438,3 +439,37 @@ def test_n2n_target_bias_in_the_stabilized_domain_is_minus_rho_a_over_4():
         t = x + rng.normal(0, np.sqrt(0.6 * (a * x + b)), n)
         got = isp.vst_inverse(isp.vst_forward(t, a, b).mean(), a, b) - x
         assert got == pytest.approx(lrn.n2n_target_bias(a, 0.6), rel=0.15), x
+
+
+def test_fourier_truth_is_not_blurred_so_it_does_not_favor_smooth_outputs():
+    """Review R17. Frames of a band-limited textured scene really shifted by 0.3 px: against the
+    bilinear truth, a slightly blurred copy of the clean scene scores better than the clean scene
+    itself; against the Fourier truth the clean scene wins, as it should. Noise model with the
+    Fourier stack: a recovered, no resampling correction needed (truth_frames = n)."""
+    rng = np.random.default_rng(12)
+    h = w = 160
+    spec = np.zeros((h, w), complex)
+    k = rng.normal(size=(h, w)) + 1j * rng.normal(size=(h, w))
+    fy, fx = np.meshgrid(np.fft.fftfreq(h), np.fft.fftfreq(w), indexing="ij")
+    spec = k * (np.hypot(fy, fx) < 0.42)
+    tex = np.fft.ifft2(spec).real
+    tex = 0.4 + 0.07 * tex / tex.std()                 # stays positive (min ~0.07)
+    scene = np.stack([tex] * 4)
+    n, f, a_low = 10, 0.3, 1e-5
+    frames = [lrn.poisson_gaussian(scene if k == 0 else np.stack([bu.fourier_shift_image(p, f, f) for p in scene]),
+                                   a_low, 0.0, rng).astype(np.float32) for k in range(n)]
+    raw, shifts = np.stack(frames), np.array([[0.0, 0.0]] + [[f, f]] * (n - 1))
+    e = (slice(None), slice(None), slice(12, -12), slice(12, -12))
+    out = {}
+    for name, interp in (("bilinear", cv2.INTER_LINEAR), ("fourier", bu.FOURIER)):
+        stack = np.stack([raw[0]] + [np.stack([bu.undo_shift(p, f, f, interp) for p in fr]) for fr in raw[1:]])
+        bp = lrn.burst_pairs(stack[e], raw=raw[e], shifts=shifts, interpolation=interp)
+        truth = bp["pairs"][0]["truth"]                                    # frame 1's grid
+        clean = np.stack([bu.fourier_shift_image(p, f, f) for p in scene])[:, 12:-12, 12:-12]
+        blurred = np.stack([bu.undo_shift(bu.undo_shift(p.astype(np.float32), f, f), -f, -f) for p in clean])
+        c = (slice(None), slice(8, -8), slice(8, -8))
+        out[name] = (np.mean((clean - truth)[c] ** 2), np.mean((blurred - truth)[c] ** 2), bp["model"]["a"])
+    assert out["bilinear"][1] < out["bilinear"][0]                         # blurred copy wins: biased truth
+    assert out["fourier"][0] < out["fourier"][1]                           # clean wins: unbiased truth
+    assert out["fourier"][2] == pytest.approx(a_low, rel=0.1)
+    assert lrn.truth_frames(shifts, 0, n, bu.FOURIER) == pytest.approx(n)

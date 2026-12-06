@@ -14,6 +14,7 @@ import pandas as pd
 import rawpy
 from scipy.ndimage import fourier_shift
 from skimage.registration import phase_cross_correlation
+from scipy import fft as sfft
 
 import my_library.demosaic as dm
 import my_library.linear_light as ll
@@ -129,6 +130,41 @@ def estimate_shift(ref, img, crop_to_safe_size=True):
     return dx, dy, response
 
 
+FOURIER = "fourier"      # undo_shift's all-pass alternative to the cv2 interpolation flags (review R17)
+FOURIER_PAD = 32         # px of reflect padding before an FFT shift, against wrap-around
+
+
+def fourier_shift_image(img, dx, dy, pad=FOURIER_PAD):
+    """Move img's content by (+dx, +dy) pixels with an exact (all-pass) Fourier phase ramp.
+
+    Shift theorem: g(x - t) has transform G(u) exp(-2 pi i u t), so multiplying the 2-D DFT by
+    exp(-2 pi i (u dx + v dy)) and inverting moves the content by (dx, dy) with |H| = 1 at every
+    frequency: no blur of the scene (bilinear's kernel [1 - f, f] has MTF |1 - 2f| at Nyquist
+    per axis) and white noise keeps its variance and stays white. The DFT is periodic, so the
+    image is reflect-padded by `pad` (and up to a fast FFT length) and cropped back; the
+    leftover ringing near the edges is why callers still cut a margin. It assumes band-limited
+    content; Bayer planes are not quite (no anti-alias filter before the 2x subsampling), but for
+    the < 0.2 px shifts of a hand-held burst the error is small: on the sample burst the noisy
+    frame's error against a Fourier-shifted truth matched the noise model within 2%.
+
+    Parameters
+    ----------
+    img : 2-D float array. dx, dy : shift in pixels (+x right, +y down). pad : int.
+
+    Returns
+    -------
+    float64 array, img's shape.
+    """
+    a = np.asarray(img, np.float64)
+    h, w = a.shape
+    H, W = sfft.next_fast_len(h + 2 * pad, real=True), sfft.next_fast_len(w + 2 * pad, real=True)
+    big = np.pad(a, ((pad, H - h - pad), (pad, W - w - pad)), mode="reflect")
+    u = np.fft.fftfreq(H)[:, None]
+    v = np.fft.rfftfreq(W)[None, :]
+    ramp = np.exp(-2j * np.pi * (u * dy + v * dx))
+    return sfft.irfft2(sfft.rfft2(big) * ramp, s=(H, W))[pad:pad + h, pad:pad + w]
+
+
 def undo_shift(img, dx, dy, interpolation=cv2.INTER_LINEAR):
     """Move img back by the shift that estimate_shift reported, so it lines up with ref.
 
@@ -137,6 +173,10 @@ def undo_shift(img, dx, dy, interpolation=cv2.INTER_LINEAR):
     M = [[1, 0, t_x], [0, 1, t_y]] moves content by +t, so undoing needs t = -(dx, dy).
 
     Attribution: cv2.warpAffine step per Professor James McNames' HW7 assignment.
+
+    interpolation=FOURIER moves it with fourier_shift_image instead: all-pass, so neither the
+    scene nor the noise is smoothed. Use it for anything a method is scored against (review
+    R17): a bilinear truth is blurred, which favors smoother outputs.
 
     Resampling details (cv2.warpAffine); `interpolation` selects the kernel:
       INTER_LINEAR (default, also OpenCV's default): each output pixel is
@@ -153,6 +193,8 @@ def undo_shift(img, dx, dy, interpolation=cv2.INTER_LINEAR):
     a half pixel, and neighboring pixels become correlated. Aligned frames are therefore
     quieter than raw frames; use unwarped frames when measuring a raw frame's noise.
     """
+    if isinstance(interpolation, str) and interpolation == FOURIER:
+        return fourier_shift_image(img, -dx, -dy).astype(np.asarray(img).dtype)
     M = np.array([[1, 0, -dx], [0, 1, -dy]], dtype=np.float64)
     h, w = img.shape
     return cv2.warpAffine(img, M, (w, h), flags=interpolation,   # dsize is (width, height)
@@ -747,7 +789,7 @@ def average_burst_planes(frames, interpolation=cv2.INTER_LINEAR):
     ----------
     frames : iterable of float arrays (4, h, w), e.g. a generator over load_rggb_planes, so the
         whole burst never sits in memory. At least two frames.
-    interpolation : cv2 flag for undo_shift.
+    interpolation : cv2 flag for undo_shift, or FOURIER (all-pass: the mean is not blurred).
 
     Returns
     -------
@@ -889,9 +931,11 @@ def aligned_frames(frames, interpolation=cv2.INTER_LINEAR, keep_raw=False):
     Parameters
     ----------
     frames : iterable of float arrays (4, h, w).
-    keep_raw : also return the frames as loaded (unwarped). Every frame but 0 is resampled by
-        undo_shift, which low-passes its noise (variance x ((1-fx)^2 + fx^2)((1-fy)^2 + fy^2));
-        a noise measurement or a denoiser test needs the unwarped frame (review R1).
+    interpolation : cv2 flag for undo_shift, or FOURIER (all-pass, review R17).
+    keep_raw : also return the frames as loaded (unwarped). With bilinear interpolation every
+        frame but 0 is low-passed (noise variance x ((1-fx)^2 + fx^2)((1-fy)^2 + fy^2), and the
+        scene blurred alike); a noise measurement or a denoiser test needs the unwarped frame
+        (review R1).
 
     Returns
     -------
@@ -915,7 +959,7 @@ def aligned_frames(frames, interpolation=cv2.INTER_LINEAR, keep_raw=False):
     return np.stack(stack), np.asarray(shifts, float)
 
 
-def resampled_noise_factor(shift_a, shift_b=(0.0, 0.0)):
+def resampled_noise_factor(shift_a, shift_b=(0.0, 0.0), interpolation=cv2.INTER_LINEAR):
     """Variance factor of white noise resampled bilinearly by -shift_a, then by +shift_b.
 
     A bilinear shift with fractional part f is the 2-tap kernel [1 - f, f] per axis; two in a
@@ -923,16 +967,19 @@ def resampled_noise_factor(shift_a, shift_b=(0.0, 0.0)):
     s^2 * sum(kernel^2) per axis, the product over the two axes. One shift alone (shift_b = 0)
     gives ((1 - f)^2 + f^2) per axis: 1 at whole pixels, 0.5 at a half pixel. Used for the
     noise left in a leave-one-out mean that was aligned to frame 0 (undo_shift) and then moved
-    onto frame k (shift_to_frame).
+    onto frame k (shift_to_frame). A Fourier shift (interpolation=FOURIER) is all-pass: 1.
 
     Parameters
     ----------
     shift_a, shift_b : (dx, dy) in plane pixels.
+    interpolation : as passed to undo_shift / shift_to_frame.
 
     Returns
     -------
     float in (0, 1].
     """
+    if isinstance(interpolation, str) and interpolation == FOURIER:
+        return 1.0
     out = 1.0
     for a, b in zip(shift_a, shift_b):
         fa, fb = float(a) % 1.0, float(-b) % 1.0
@@ -946,7 +993,8 @@ def shift_to_frame(planes, dx, dy, interpolation=cv2.INTER_LINEAR):
     estimate_shift reports frame k's content (dx, dy) right/down of frame 0's, and undo_shift
     moves it back; here the frame-0 image is moved forward by the same amount, so it lines up
     with the UNWARPED frame k. Used to bring a low-noise reference to a raw frame instead of
-    resampling the raw frame (review R1). Same bilinear kernel and border as undo_shift.
+    resampling the raw frame (review R1). Same kernel and border as undo_shift (FOURIER:
+    all-pass, so the reference is not blurred, review R17).
 
     Parameters
     ----------
