@@ -106,12 +106,12 @@
     3022
   ],
   "latency_learned_stage_cpu_ms": [
-    1032.25,
-    63.33
+    1117.3,
+    26.61
   ],
   "latency_learned_stage_gpu_ms": [
-    188.29,
-    2.51
+    191.0,
+    2.72
   ],
   "gpu_device": "Apple GPU via PyTorch MPS (Apple M1)",
   "latency_full_pipeline_ms": [

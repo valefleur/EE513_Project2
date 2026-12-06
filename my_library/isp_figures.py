@@ -43,23 +43,38 @@ def crop_grid(panels, row, col, size, path, title, ncols=4):
 
 
 def shading_figure(maps, path, title):
-    """The four relative-illumination maps (R, G1, G2, B) on one color scale, plus R/G and B/G."""
-    fig, axes = plt.subplots(1, 6, figsize=(17, 2.9))
+    """The four relative-illumination maps (R, G1, G2, B) on one color scale, plus R/G and B/G.
+
+    Each color bar has its own narrow axes (a column of the grid), so all six maps are drawn at the
+    same size; attaching a bar to a map's axes would shrink that map relative to its neighbors. A
+    spacer column keeps the first bar's tick labels off the next map, and each bar is trimmed to the
+    height of the maps it belongs to.
+    """
+    h, w = maps.shape[1:]
+    panel = 2.6                                               # inches per map
+    fig = plt.figure(figsize=(6 * panel + 1.2, panel * h / w + 0.9))
+    grid = fig.add_gridspec(1, 9, width_ratios=[1, 1, 1, 1, 0.06, 0.22, 1, 1, 0.06], wspace=0.12)
+    ax_maps = [fig.add_subplot(grid[0, k]) for k in (0, 1, 2, 3, 6, 7)]
+    cax_shading, cax_color = fig.add_subplot(grid[0, 4]), fig.add_subplot(grid[0, 8])
     lo, hi = float(maps.min()), 1.0
-    for ax, m, name in zip(axes[:4], maps, bu.RGGB_PLANES):
+    for ax, m, name in zip(ax_maps[:4], maps, bu.RGGB_PLANES):
         im = ax.imshow(m, vmin=lo, vmax=hi, cmap="viridis")
         ax.set_title(f"{name}: corner/center {m[0, 0]:.2f}", fontsize=9)
         ax.axis("off")
-    fig.colorbar(im, ax=axes[3], fraction=0.046)
+    fig.colorbar(im, cax=cax_shading)
     g = (maps[1] + maps[2]) / 2
-    for ax, m, name in ((axes[4], maps[0] / g, "R / G"), (axes[5], maps[3] / g, "B / G")):
+    for ax, m, name in ((ax_maps[4], maps[0] / g, "R / G"), (ax_maps[5], maps[3] / g, "B / G")):
         im = ax.imshow(m, cmap="coolwarm", vmin=0.85, vmax=1.15)
         ax.set_title(f"{name} (color shading)", fontsize=9)
         ax.axis("off")
-    fig.colorbar(im, ax=axes[5], fraction=0.046)
+    fig.colorbar(im, cax=cax_color)
     fig.suptitle(title, fontsize=10)
-    fig.tight_layout()
-    fig.savefig(path, dpi=120)
+    fig.canvas.draw()                                         # imshow's equal aspect sets the maps' height
+    for cax, ax in ((cax_shading, ax_maps[3]), (cax_color, ax_maps[5])):
+        cax.tick_params(labelsize=8)
+        box, bar = ax.get_position(), cax.get_position()
+        cax.set_position([bar.x0, box.y0, bar.width, box.height])
+    fig.savefig(path, dpi=120, bbox_inches="tight")
     plt.close(fig)
 
 

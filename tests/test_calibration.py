@@ -12,6 +12,7 @@ import pytest
 
 import my_library.burst as bu
 import my_library.calibration as cal
+import my_library.isp_figures as ifig
 import my_library.white_balance as wb
 import project2
 
@@ -318,3 +319,20 @@ def test_read_noise_uncertainty_matches_monte_carlo_with_covariance():
     no_cov = r * np.hypot(fit["b_sd"] / (2 * fit["b"]), fit["a_sd"] / fit["a"])
     assert abs(no_cov - mc) / mc > 0.15
     assert np.isnan(bu.electrons_from_model(dict(fit, b=-1e-7), 3567.55)[2])
+
+
+def test_shading_figure_draws_every_map_the_same_size(tmp_path, monkeypatch):
+    """Regression: color bars attached to the B and B/G axes shrank those two maps. With their own
+    axes, all six maps are the same size and each bar is as tall as its maps."""
+    kept = []
+    monkeypatch.setattr(ifig.plt, "close", lambda fig: kept.append(fig))
+    yy, xx = np.mgrid[0:30, 0:40]
+    maps = np.stack([1 - 0.7 * (((yy - 15) / 30) ** 2 + ((xx - 20) / 40) ** 2) * 4 for _ in range(4)]).astype(np.float32)
+    ifig.shading_figure(maps, tmp_path / "s.png", "test")
+    assert (tmp_path / "s.png").exists()
+    images = [ax for ax in kept[0].axes if ax.images]
+    bars = [ax for ax in kept[0].axes if not ax.images]
+    sizes = {(round(ax.get_position().width, 4), round(ax.get_position().height, 4)) for ax in images}
+    assert len(images) == 6 and len(sizes) == 1
+    for bar in bars:
+        assert bar.get_position().height == pytest.approx(images[0].get_position().height, abs=1e-6)
