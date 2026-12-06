@@ -150,22 +150,22 @@ All numbers are from [`results2.json`](results2.json) and the full-data log
 [`misc/project2_full_data_output.txt`](misc/project2_full_data_output.txt) (full capture set,
 ± one standard error).
 
-| Question | Measurement | Result |
-| :-- | :-- | :-- |
-| Demosaicing against the averaged 2 × 2 reference (Part 0) | PSNR, bilinear vs. MHC | 39.84 ± 0.71 vs. 39.77 ± 0.69 dB |
-| Same, with red and blue co-sited in the reference | MHC − bilinear | +1.03 ± 0.05 dB |
-| Black level moved after defects and shading (Part A) | PSNR cost | 17.8 ± 0.6 dB |
-| White balance swapped with demosaicing | PSNR cost | 3.01 ± 0.13 dB |
-| Sharpening moved first, before black level | PSNR cost | 0.63 ± 0.03 dB |
-| Denoising at ISO 2000 (Part B), display PSNR | noisy / NLM / DnCNN | 29.27 ± 0.13 / 29.53 ± 0.14 / 30.42 ± 0.15 dB |
-| Denoising at ISO 2000, SSIM | NLM / DnCNN | 0.907 ± 0.003 / 0.930 ± 0.002 |
-| Denoising at ISO 2000, LPIPS (lower is better) | NLM / DnCNN | 0.047 ± 0.004 / 0.042 ± 0.002 |
-| Supervised DnCNN vs. non-local means, all five ISOs | display PSNR, paired | ahead at every ISO, +0.89 to +1.22 dB |
-| Noise2Noise vs. supervised DnCNN, all five ISOs | display PSNR, paired | ahead at every ISO, +0.68 to +0.90 dB |
-| Learned stage, 4030 × 3022 frame (Part C) | latency, CPU / Apple M1 GPU | 1117 ± 27 / 191 ± 3 ms |
-| Whole pipeline, 12 MP frame | time per frame | 2.71 ± 0.22 s; demosaicing 49% |
-| Detector, 19 scenes | detections: phone / mine / raw minimal | 99 / 79 / 46 |
-| Detector agreement with the phone JPEG | mine / raw minimal | 0.72 ± 0.06 / 0.47 ± 0.09 |
+| Question                                                  | Measurement                            | Result                                        |
+| :-------------------------------------------------------- | :------------------------------------- | :-------------------------------------------- |
+| Demosaicing against the averaged 2 × 2 reference (Part 0) | PSNR, bilinear vs. MHC                 | 39.84 ± 0.71 vs. 39.77 ± 0.69 dB              |
+| Same, with red and blue co-sited in the reference         | MHC − bilinear                         | +1.03 ± 0.05 dB                               |
+| Black level moved after defects and shading (Part A)      | PSNR cost                              | 17.8 ± 0.6 dB                                 |
+| White balance swapped with demosaicing                    | PSNR cost                              | 3.01 ± 0.13 dB                                |
+| Sharpening moved first, before black level                | PSNR cost                              | 0.63 ± 0.03 dB                                |
+| Denoising at ISO 2000 (Part B), display PSNR              | noisy / NLM / DnCNN                    | 29.27 ± 0.13 / 29.53 ± 0.14 / 30.42 ± 0.15 dB |
+| Denoising at ISO 2000, SSIM                               | NLM / DnCNN                            | 0.907 ± 0.003 / 0.930 ± 0.002                 |
+| Denoising at ISO 2000, LPIPS (lower is better)            | NLM / DnCNN                            | 0.047 ± 0.004 / 0.042 ± 0.002                 |
+| Supervised DnCNN vs. non-local means, all five ISOs       | display PSNR, paired                   | ahead at every ISO, +0.89 to +1.22 dB         |
+| Noise2Noise vs. supervised DnCNN, all five ISOs           | display PSNR, paired                   | ahead at every ISO, +0.68 to +0.90 dB         |
+| Learned stage, 4030 × 3022 frame (Part C)                 | latency, CPU / Apple M1 GPU            | 1117 ± 27 / 191 ± 3 ms                        |
+| Whole pipeline, 12 MP frame                               | time per frame                         | 2.71 ± 0.22 s; demosaicing 49%                |
+| Detector, 19 scenes                                       | detections: phone / mine / raw minimal | 99 / 79 / 46                                  |
+| Detector agreement with the phone JPEG                    | mine / raw minimal                     | 0.72 ± 0.06 / 0.47 ± 0.09                     |
 
 ### What the numbers say
 
@@ -178,23 +178,23 @@ color misregistration that MHC's cross-channel correction is penalized for. With
 to the block center (co-sited), MHC comes out 1.03 dB ahead. A single frame as the reference is
 worse still: its own noise makes up a fifth to a quarter of each score, and it ranks MHC last.
 
-| Reference | Bilinear PSNR | MHC PSNR | MHC − bilinear | Bilinear SSIM | MHC SSIM | Noise share of MSE |
-| :-- | --: | --: | --: | --: | --: | --: |
-| Averaged burst (20 frames), 2 × 2 blocks | 39.84 ± 0.71 | 39.77 ± 0.69 | −0.08 ± 0.05 | 0.9678 | 0.9647 | 1% |
-| Averaged, red and blue co-sited | 39.76 ± 0.71 | 40.79 ± 0.70 | **+1.03 ± 0.05** | 0.9668 | 0.9715 | 1–2% |
-| Averaged, 2 × 2 box means | 36.80 ± 0.57 | 38.12 ± 0.56 | +1.32 ± 0.03 | 0.9320 | 0.9491 | 0% |
-| Single frame | 39.11 ± 0.64 | 38.81 ± 0.60 | −0.30 ± 0.05 | 0.9573 | 0.9511 | 19–25% |
+| Reference                                | Bilinear PSNR |     MHC PSNR |   MHC − bilinear | Bilinear SSIM | MHC SSIM | Noise share of MSE |
+| :--------------------------------------- | ------------: | -----------: | ---------------: | ------------: | -------: | -----------------: |
+| Averaged burst (20 frames), 2 × 2 blocks |  39.84 ± 0.71 | 39.77 ± 0.69 |     −0.08 ± 0.05 |        0.9678 |   0.9647 |                 1% |
+| Averaged, red and blue co-sited          |  39.76 ± 0.71 | 40.79 ± 0.70 | **+1.03 ± 0.05** |        0.9668 |   0.9715 |               1–2% |
+| Averaged, 2 × 2 box means                |  36.80 ± 0.57 | 38.12 ± 0.56 |     +1.32 ± 0.03 |        0.9320 |   0.9491 |                 0% |
+| Single frame                             |  39.11 ± 0.64 | 38.81 ± 0.60 |     −0.30 ± 0.05 |        0.9573 |   0.9511 |             19–25% |
 
-*PSNR in dB, linear light, 4-px margin; ± is the scene-sampling standard error over 6 × 8 tiles,
+_PSNR in dB, linear light, 4-px margin; ± is the scene-sampling standard error over 6 × 8 tiles,
 paired by tile for the difference. Noise share: the part of each method's error that the
-reference's own noise accounts for.*
+reference's own noise accounts for._
 
 <img width="500" alt="part0_crop_busiest" src="Figures/part0_crop_busiest.png" />
 
-*Figure 1. The most detailed crop of the ISO 2000 still life, magnified: the averaged-burst
+_Figure 1. The most detailed crop of the ISO 2000 still life, magnified: the averaged-burst
 reference, bilinear demosaicing and MHC demosaicing of its re-mosaicked version. Fine, high-contrast
 edges like these grass blades are where the two methods differ, and where the reference's own
-red/blue misregistration matters.*
+red/blue misregistration matters._
 
 #### Order matters, and the black level matters most
 
@@ -203,73 +203,73 @@ correction amplifies the electronic offset by up to five times in the corners be
 The famous stage, demosaicing, is worth about 1 dB against the fair (co-sited) reference. White
 balance after demosaicing leaves colored fringes on every grass blade (3 dB). Sharpening the raw
 data first (0.6 dB) amplifies noise the denoiser then cannot remove. Two rows surprise: lens shading
-is the second most expensive stage to skip (9.8 dB), and removing sharpening *improves* the score
+is the second most expensive stage to skip (9.8 dB), and removing sharpening _improves_ the score
 by 1 dB, because sharpening amplifies the noise the denoiser leaves behind.
 
-| Stage | Change | PSNR (dB) | SSIM | Cost (dB) | Clean input (dB) |
-| :-- | :-- | --: | --: | --: | --: |
-| Correct pipeline | none (baseline) | 26.43 ± 0.19 | 0.800 | — | 58.8 |
-| Black level | moved after defect correction and lens shading | 8.64 ± 0.36 | 0.516 | +17.79 ± 0.59 | 8.7 |
-| White balance | swapped with demosaicing | 23.42 ± 0.18 | 0.754 | +3.01 ± 0.13 | 27.2 |
-| Sharpening | moved first, before black level | 25.80 ± 0.21 | 0.788 | +0.63 ± 0.03 | 41.1 |
-| Black level | removed (pedestal left in) | 6.77 ± 0.12 | 0.345 | +19.66 ± 0.14 | 6.8 |
-| Demosaicing | bilinear instead of MHC | 23.92 ± 0.21 | 0.695 | +2.51 ± 0.16 | 26.7 |
-| Denoising (NLM) | removed | 24.63 ± 0.23 | 0.725 | +1.80 ± 0.16 | identical |
-| Lens shading | removed | 16.61 ± 0.45 | 0.740 | +9.81 ± 0.51 | 17.0 |
-| Defect correction | removed | 26.43 ± 0.19 | 0.800 | +0.00 ± 0.00 | 58.3 |
-| Sharpening | removed | 27.39 ± 0.19 | 0.820 | −0.96 ± 0.04 | 36.0 |
+| Stage             | Change                                         |    PSNR (dB) |  SSIM |     Cost (dB) | Clean input (dB) |
+| :---------------- | :--------------------------------------------- | -----------: | ----: | ------------: | ---------------: |
+| Correct pipeline  | none (baseline)                                | 26.43 ± 0.19 | 0.800 |             — |             58.8 |
+| Black level       | moved after defect correction and lens shading |  8.64 ± 0.36 | 0.516 | +17.79 ± 0.59 |              8.7 |
+| White balance     | swapped with demosaicing                       | 23.42 ± 0.18 | 0.754 |  +3.01 ± 0.13 |             27.2 |
+| Sharpening        | moved first, before black level                | 25.80 ± 0.21 | 0.788 |  +0.63 ± 0.03 |             41.1 |
+| Black level       | removed (pedestal left in)                     |  6.77 ± 0.12 | 0.345 | +19.66 ± 0.14 |              6.8 |
+| Demosaicing       | bilinear instead of MHC                        | 23.92 ± 0.21 | 0.695 |  +2.51 ± 0.16 |             26.7 |
+| Denoising (NLM)   | removed                                        | 24.63 ± 0.23 | 0.725 |  +1.80 ± 0.16 |        identical |
+| Lens shading      | removed                                        | 16.61 ± 0.45 | 0.740 |  +9.81 ± 0.51 |             17.0 |
+| Defect correction | removed                                        | 26.43 ± 0.19 | 0.800 |  +0.00 ± 0.00 |             58.3 |
+| Sharpening        | removed                                        | 27.39 ± 0.19 | 0.820 |  −0.96 ± 0.04 |             36.0 |
 
-*Display sRGB, 8-px margin. Truth: the correct pipeline without denoising on the mean of 19 aligned
+_Display sRGB, 8-px margin. Truth: the correct pipeline without denoising on the mean of 19 aligned
 frames; test: one other frame, same exposure for every row. Cost: baseline PSNR minus the row's,
 paired by tile (positive = the correct pipeline is better). Clean input: the same pipeline run on
 the noise-free mean, which separates a change's effect on the image itself from its interaction
 with noise. Because the truth is the correct pipeline's own output, the demosaicing and
 white-balance rows are partly scored for differing from it; Part 0 is the unbiased demosaicing
-comparison. The truth's own residual noise caps any row at about 38 dB.*
+comparison. The truth's own residual noise caps any row at about 38 dB._
 
 <img width="500" alt="partA_ablation_crops" src="Figures/partA_ablation_crops.png" />
 
-*Figure 2. The same crop of the ISO 2000 still life through the truth, the correct pipeline and
+_Figure 2. The same crop of the ISO 2000 still life through the truth, the correct pipeline and
 every ablation in the table above, all at the same exposure, so a change in brightness counts as
 an error. The rows that cost the most (black level, lens shading) are the ones that change the
-picture most visibly; the sharpening rows differ only in their grain.*
+picture most visibly; the sharpening rows differ only in their grain._
 
 <img width="1000" alt="partA_shading_maps" src="Figures/partA_shading_maps.png" />
 
-*Figure 3. Lens shading measured from 8 flat fields at ISO 200, per Bayer channel, each relative to
+_Figure 3. Lens shading measured from 8 flat fields at ISO 200, per Bayer channel, each relative to
 its own center (left four), and the color shading R/G and B/G (right two). The lens passes only
 about 21% of the center's light to the corners, in every channel alike, so color shading is under
-a few percent; correcting it multiplies corner pixels, and their noise, by about five.*
+a few percent; correcting it multiplies corner pixels, and their noise, by about five._
 
 #### A camera's ISO is not just a gain knob
 
 Pure analog gain would make the conversion gain K rise in proportion to ISO. Up to about ISO 430
 the camera does raise its analog gain (K rises, though more slowly than ISO); above that, the DNG
-files carry a *BaselineExposure* tag (1.21 EV at ISO 1000, 2.21 EV at
+files carry a _BaselineExposure_ tag (1.21 EV at ISO 1000, 2.21 EV at
 ISO 2000) that tells the raw converter to brighten the image, and the raw numbers themselves stop
 getting brighter. So K at ISO 2000 is 2.34 DN per electron, not the 7.9 that scaling Project 1's
 ISO 64 value would predict, and the read noise referred to electrons falls from 2.9 e⁻ at ISO 64 to
 1.5 e⁻ at ISO 2000, the usual benefit of amplifying before the analog-to-digital converter.
 
-| ISO | K, burst fit (DN/e⁻) | Read noise (e⁻) | BaselineExposure (EV) | Analog ISO | K if ISO were pure gain (DN/e⁻) |
-| --: | --: | --: | --: | --: | --: |
-| 64 | 0.634 ± 0.020 | 2.91 ± 0.09 | 0.00 | 64 | 0.253 |
-| 80 | 0.673 ± 0.018 | 2.88 ± 0.08 | 0.01 | 79 | 0.317 |
-| 200 | 1.088 ± 0.004 | 2.24 ± 0.01 | 0.02 | 197 | 0.791 |
-| 1000 | 2.093 ± 0.012 | 1.72 ± 0.01 | 1.21 | 432 | 3.956 |
-| 2000 | 2.341 ± 0.007 | 1.55 ± 0.00 | 2.21 | 432 | 7.912 |
+|  ISO | K, burst fit (DN/e⁻) | Read noise (e⁻) | BaselineExposure (EV) | Analog ISO | K if ISO were pure gain (DN/e⁻) |
+| ---: | -------------------: | --------------: | --------------------: | ---------: | ------------------------------: |
+|   64 |        0.634 ± 0.020 |     2.91 ± 0.09 |                  0.00 |         64 |                           0.253 |
+|   80 |        0.673 ± 0.018 |     2.88 ± 0.08 |                  0.01 |         79 |                           0.317 |
+|  200 |        1.088 ± 0.004 |     2.24 ± 0.01 |                  0.02 |        197 |                           0.791 |
+| 1000 |        2.093 ± 0.012 |     1.72 ± 0.01 |                  1.21 |        432 |                           3.956 |
+| 2000 |        2.341 ± 0.007 |     1.55 ± 0.00 |                  2.21 |        432 |                           7.912 |
 
-*K: the slope of variance against signal, one never-scored burst frame against the mean of the
+_K: the slope of variance against signal, one never-scored burst frame against the mean of the
 others, with the read-noise floor fixed from the dark frames. Analog ISO = ISO / 2^BaselineExposure.
-Pure-gain K: Project 1's ISO 64 value (0.2532 DN/e⁻) × ISO / 64.*
+Pure-gain K: Project 1's ISO 64 value (0.2532 DN/e⁻) × ISO / 64._
 
 <img width="500" alt="noise_iso_K_vs_iso" src="Figures/noise_iso_K_vs_iso.png" />
 
-*Figure 4. Conversion gain against ISO on log axes: the burst fits per pixel and from block means,
+_Figure 4. Conversion gain against ISO on log axes: the burst fits per pixel and from block means,
 the camera's own DNG noise profile, and the dashed line pure analog gain would follow. The
 measurements flatten above about ISO 430, where BaselineExposure takes over, while the line keeps
 rising. They also sit above the line at low ISO (2× at ISO 64), which the block-mean fits suggest is
-partly the noise correlation below.*
+partly the noise correlation below._
 
 #### The raw noise is not white
 
@@ -292,54 +292,54 @@ noise of the Poisson-Gaussian model. (A second explanation, that Noise2Noise tra
 scene, is discussed under "What I would do next".)
 
 One more pattern is worth a look: on the linear raw planes, the supervised DnCNN scores slightly
-*below* the noisy input at ISO 200 and above, while Noise2Noise gains about 1 dB there. The display
+_below_ the noisy input at ISO 200 and above, while Noise2Noise gains about 1 dB there. The display
 score weights the shadows, which the sRGB tone curve stretches. One reading is that the supervised
 network's win comes from the dark regions, while in the bright regions that dominate raw PSNR it
 adds a small error of its own. This is untested; "What I would do next" describes the check.
 
-| ISO | Noisy | NLM | DnCNN | N2N | DnCNN − NLM | N2N − DnCNN |
-| --: | --: | --: | --: | --: | --: | --: |
-| 64 | 26.15 ± 0.16 | 27.09 ± 0.20 | 28.31 ± 0.20 | 28.99 ± 0.22 | +1.22 ± 0.04 | +0.68 ± 0.04 |
-| 80 | 26.90 ± 0.27 | 27.64 ± 0.32 | 28.75 ± 0.30 | 29.49 ± 0.34 | +1.11 ± 0.05 | +0.74 ± 0.05 |
-| 200 | 29.03 ± 0.23 | 29.29 ± 0.24 | 30.26 ± 0.25 | 31.12 ± 0.28 | +0.97 ± 0.05 | +0.86 ± 0.04 |
+|  ISO |        Noisy |          NLM |        DnCNN |          N2N |  DnCNN − NLM |  N2N − DnCNN |
+| ---: | -----------: | -----------: | -----------: | -----------: | -----------: | -----------: |
+|   64 | 26.15 ± 0.16 | 27.09 ± 0.20 | 28.31 ± 0.20 | 28.99 ± 0.22 | +1.22 ± 0.04 | +0.68 ± 0.04 |
+|   80 | 26.90 ± 0.27 | 27.64 ± 0.32 | 28.75 ± 0.30 | 29.49 ± 0.34 | +1.11 ± 0.05 | +0.74 ± 0.05 |
+|  200 | 29.03 ± 0.23 | 29.29 ± 0.24 | 30.26 ± 0.25 | 31.12 ± 0.28 | +0.97 ± 0.05 | +0.86 ± 0.04 |
 | 1000 | 29.73 ± 0.06 | 29.95 ± 0.07 | 30.89 ± 0.10 | 31.75 ± 0.12 | +0.94 ± 0.06 | +0.87 ± 0.04 |
 | 2000 | 29.27 ± 0.13 | 29.53 ± 0.14 | 30.42 ± 0.15 | 31.32 ± 0.18 | +0.89 ± 0.05 | +0.90 ± 0.04 |
 
-*Display PSNR in dB on real held-out frames: four frames per burst, each against the aligned mean of
+_Display PSNR in dB on real held-out frames: four frames per burst, each against the aligned mean of
 the burst's other frames, through Part A's render without sharpening. ± combines the spread over
 the four frames with the scene-sampling error over tiles; differences are paired. Both networks
-trained at ISO 200, 1000 and 2000.*
+trained at ISO 200, 1000 and 2000._
 
-| ISO | SSIM NLM | SSIM DnCNN | SSIM N2N | LPIPS NLM | LPIPS DnCNN | LPIPS N2N |
-| --: | --: | --: | --: | --: | --: | --: |
-| 64 | 0.854 | 0.896 | 0.911 | 0.091 | 0.068 | 0.068 |
-| 80 | 0.869 | 0.904 | 0.918 | 0.077 | 0.060 | 0.060 |
-| 200 | 0.905 | 0.929 | 0.941 | 0.049 | 0.041 | 0.039 |
-| 1000 | 0.913 | 0.936 | 0.946 | 0.045 | 0.037 | 0.035 |
-| 2000 | 0.907 | 0.930 | 0.941 | 0.047 | 0.042 | 0.040 |
+|  ISO | SSIM NLM | SSIM DnCNN | SSIM N2N | LPIPS NLM | LPIPS DnCNN | LPIPS N2N |
+| ---: | -------: | ---------: | -------: | --------: | ----------: | --------: |
+|   64 |    0.854 |      0.896 |    0.911 |     0.091 |       0.068 |     0.068 |
+|   80 |    0.869 |      0.904 |    0.918 |     0.077 |       0.060 |     0.060 |
+|  200 |    0.905 |      0.929 |    0.941 |     0.049 |       0.041 |     0.039 |
+| 1000 |    0.913 |      0.936 |    0.946 |     0.045 |       0.037 |     0.035 |
+| 2000 |    0.907 |      0.930 |    0.941 |     0.047 |       0.042 |     0.040 |
 
-*SSIM (higher is better) and LPIPS (lower is better) on the same pairs; standard errors are 0.001
-to 0.007, in `misc/project2_full_data_output.txt`. By LPIPS, the two networks tie at ISO 64 and 80.*
+_SSIM (higher is better) and LPIPS (lower is better) on the same pairs; standard errors are 0.001
+to 0.007, in `misc/project2_full_data_output.txt`. By LPIPS, the two networks tie at ISO 64 and 80._
 
 <img width="500" alt="partB_crop_dncnn_loses" src="Figures/partB_crop_dncnn_loses.png" />
 
-*Figure 5. ISO 2000: the crop where the DnCNN does worst against non-local means. Noisy frame, NLM,
+_Figure 5. ISO 2000: the crop where the DnCNN does worst against non-local means. Noisy frame, NLM,
 DnCNN, the truth (mean of the other frames) and the DnCNN's error ×4. Its detail is judged
 faithful by a high-pass test (88% of the truth's fine-scale energy, correlated with it) rather than
-by eye: it loses detail slightly, but invents none.*
+by eye: it loses detail slightly, but invents none._
 
 <img width="500" alt="partB_crop_dncnn_wins" src="Figures/partB_crop_dncnn_wins.png" />
 
-*Figure 6. ISO 2000: the crop where the DnCNN does best against non-local means, laid out as in
-Figure 5. Also judged faithful (87% of the truth's fine-scale energy).*
+_Figure 6. ISO 2000: the crop where the DnCNN does best against non-local means, laid out as in
+Figure 5. Also judged faithful (87% of the truth's fine-scale energy)._
 
 <img width="500" alt="partB_training_loss" src="Figures/partB_training_loss.png" />
 <img width="500" alt="partB_n2n_training_loss" src="Figures/partB_n2n_training_loss.png" />
 
-*Figures 7 and 8. Training loss of the supervised DnCNN (left) and of the Noise2Noise copy (right),
+_Figures 7 and 8. Training loss of the supervised DnCNN (left) and of the Noise2Noise copy (right),
 3000 steps each, with the input's own noise variance (doing nothing) dashed. The Noise2Noise loss
 sits higher by design: its target is noisy, and a target's own noise can't be learned away, so its
-loss is no measure of how well it denoises.*
+loss is no measure of how well it denoises._
 
 #### The phone is about a thousand times faster
 
@@ -348,25 +348,25 @@ takes 2.7 s per 12 MP frame, half of it demosaicing, against a few milliseconds 
 fixed-function ISP.
 
 | Learned stage, one 4030 × 3022 frame | Mean (ms) | SD (ms) |
-| :-- | --: | --: |
-| onnxruntime, CPU (Apple M1, 8 cores) | 1117 | 27 |
-| onnxruntime, Core ML | 351 | 5 |
-| PyTorch, Apple GPU (MPS) | 191 | 3 |
+| :----------------------------------- | --------: | ------: |
+| onnxruntime, CPU (Apple M1, 8 cores) |      1117 |      27 |
+| onnxruntime, Core ML                 |       351 |       5 |
+| PyTorch, Apple GPU (MPS)             |       191 |       3 |
 
-*10 runs each after one discarded warm-up run. The ONNX export matches PyTorch to 2.4 × 10⁻⁷,
-float32's own rounding.*
+_10 runs each after one discarded warm-up run. The ONNX export matches PyTorch to 2.4 × 10⁻⁷,
+float32's own rounding._
 
-| Pipeline stage | Mean (s) | Share |
-| :-- | --: | --: |
-| Demosaicing (MHC) | 1.32 | 49% |
-| Tone curve | 0.65 | 24% |
-| Denoising (DnCNN, GPU) | 0.36 | 13% |
-| Sharpening | 0.20 | 7% |
-| Color matrix | 0.10 | 4% |
-| Black level, white balance, shading, defects | 0.07 | 3% |
-| **Total** | **2.71 ± 0.22** | 100% |
+| Pipeline stage                               |        Mean (s) | Share |
+| :------------------------------------------- | --------------: | ----: |
+| Demosaicing (MHC)                            |            1.32 |   49% |
+| Tone curve                                   |            0.65 |   24% |
+| Denoising (DnCNN, GPU)                       |            0.36 |   13% |
+| Sharpening                                   |            0.20 |    7% |
+| Color matrix                                 |            0.10 |    4% |
+| Black level, white balance, shading, defects |            0.07 |    3% |
+| **Total**                                    | **2.71 ± 0.22** |  100% |
 
-*Mean over the 19 detector scenes, full 12 MP frames.*
+_Mean over the 19 detector scenes, full 12 MP frames._
 
 #### A machine needs a proper image, not a beautiful one
 
@@ -375,38 +375,38 @@ raw conversion does (0.47). No single display stage (sharpening, the tone curve,
 denoising) changes the detector's results beyond its uncertainty: what a machine needs is a
 properly exposed, white-balanced, demosaiced image.
 
-| Version | Detections | Mean confidence | Agreement with phone | Labeled classes found |
-| :-- | --: | --: | --: | --: |
-| Phone JPEG | 99 | 0.854 ± 0.024 | — | 0.76 ± 0.09 |
-| My ISP | 79 | 0.851 ± 0.025 | 0.723 ± 0.058 | 0.74 ± 0.09 |
-| Raw minimal | 46 | 0.843 ± 0.034 | 0.468 ± 0.087 | 0.52 ± 0.11 |
-| My ISP, no sharpening | 76 | 0.850 ± 0.024 | 0.727 ± 0.057 | 0.74 ± 0.09 |
-| My ISP, no tone curve | 61 | 0.843 ± 0.032 | 0.668 ± 0.067 | 0.72 ± 0.10 |
-| My ISP, no color matrix | 77 | 0.871 ± 0.024 | 0.773 ± 0.052 | 0.74 ± 0.09 |
-| My ISP, no denoising | 81 | 0.826 ± 0.022 | 0.684 ± 0.062 | 0.74 ± 0.09 |
+| Version                 | Detections | Mean confidence | Agreement with phone | Labeled classes found |
+| :---------------------- | ---------: | --------------: | -------------------: | --------------------: |
+| Phone JPEG              |         99 |   0.854 ± 0.024 |                    — |           0.76 ± 0.09 |
+| My ISP                  |         79 |   0.851 ± 0.025 |        0.723 ± 0.058 |           0.74 ± 0.09 |
+| Raw minimal             |         46 |   0.843 ± 0.034 |        0.468 ± 0.087 |           0.52 ± 0.11 |
+| My ISP, no sharpening   |         76 |   0.850 ± 0.024 |        0.727 ± 0.057 |           0.74 ± 0.09 |
+| My ISP, no tone curve   |         61 |   0.843 ± 0.032 |        0.668 ± 0.067 |           0.72 ± 0.10 |
+| My ISP, no color matrix |         77 |   0.871 ± 0.024 |        0.773 ± 0.052 |           0.74 ± 0.09 |
+| My ISP, no denoising    |         81 |   0.826 ± 0.022 |        0.684 ± 0.062 |           0.74 ± 0.09 |
 
-*Faster R-CNN (ResNet-50 FPN v2, COCO weights) at confidence 0.5 on 19 scenes. Agreement:
+_Faster R-CNN (ResNet-50 FPN v2, COCO weights) at confidence 0.5 on 19 scenes. Agreement:
 2 × matches / (detections in both images), a match being the same class with IoU > 0.5, mean ± se
 over scenes. Labeled classes found: the share of each scene's hand-labeled COCO classes detected.
 Mean confidence: the mean of per-scene means; a version that finds only easy objects scores high,
-so it does not rank the versions. No version is ground truth.*
+so it does not rank the versions. No version is ground truth._
 
-| Stage removed | Agreement: with − without | Verdict | Labels found: with − without | Verdict |
-| :-- | --: | :-- | --: | :-- |
-| Sharpening | −0.003 ± 0.006 | neutral | 0.00 ± 0.00 | neutral |
-| sRGB tone curve | +0.055 ± 0.060 | neutral | +0.02 ± 0.06 | neutral |
-| Color matrix | −0.049 ± 0.044 | neutral | 0.00 ± 0.03 | neutral |
-| Denoising | +0.039 ± 0.038 | neutral | 0.00 ± 0.00 | neutral |
+| Stage removed   | Agreement: with − without | Verdict | Labels found: with − without | Verdict |
+| :-------------- | ------------------------: | :------ | ---------------------------: | :------ |
+| Sharpening      |            −0.003 ± 0.006 | neutral |                  0.00 ± 0.00 | neutral |
+| sRGB tone curve |            +0.055 ± 0.060 | neutral |                 +0.02 ± 0.06 | neutral |
+| Color matrix    |            −0.049 ± 0.044 | neutral |                  0.00 ± 0.03 | neutral |
+| Denoising       |            +0.039 ± 0.038 | neutral |                  0.00 ± 0.00 | neutral |
 
-*My ISP minus my ISP without that stage, paired over scenes (removing the tone curve keeps the
-exposure). "Helps" or "hurts" would need a difference more than two standard errors from zero.*
+_My ISP minus my ISP without that stage, paired over scenes (removing the tone curve keeps the
+exposure). "Helps" or "hurts" would need a difference more than two standard errors from zero._
 
 <img width="500" alt="partC_detections_6" src="Figures/partC_detections_6.png" />
 
-*Figure 9. Three of the 19 detector scenes (`APC_0895`, a bird; `APC_0897`, a teddy bear at an odd
+_Figure 9. Three of the 19 detector scenes (`APC_0895`, a bird; `APC_0897`, a teddy bear at an odd
 angle; `APC_0898`, a cat; ISO 500 under LED light) as the phone's JPEG, my pipeline and the minimal
 raw conversion show them, with every detection above 0.5. The minimal raw version, linear and so
-much darker without a tone curve, finds fewer objects on this page (7 against my pipeline's 10 and the phone's 11).*
+much darker without a tone curve, finds fewer objects on this page (7 against my pipeline's 10 and the phone's 11)._
 
 One scene, `APC_0836`, was removed from Part C because it was also one of the denoiser's training
 frames. Removing it moved the agreement with the phone from 0.710 to 0.723, well within the
@@ -419,22 +419,19 @@ Lightroom for iOS, DNG (with a JPEG from the same shutter press for the detector
 camera calibrated in Project 1. Anyone reproducing this will shoot their own frames, so the
 procedure matters more than the files.
 
-| Set               | Folder (under `images/iPhone16/Lightroom/`)     |        Frames | ISO                     | Shutter          | What and how                                                                                                                                                                                                                                                                                             |
-| :---------------- | :---------------------------------------------- | ------------: | :---------------------- | :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Still-life bursts | `Project2/Still-Life/stable/set5_ISO64`         |            26 | 64                      | ✏️               | Close-up of an autumn lawn: grass, pine needles, pine cones, leaves, a red apple, orange fungus. Tripod on a board (it had been sinking into the mud), static scene, overcast sky ✏️ date and time                                                                                                       |
-|                   | `…/set4_ISO80`                                  |            20 | 80                      | ✏️               | Same scene                                                                                                                                                                                                                                                                                               |
-|                   | `…/set1_ISO200`                                 |            20 | 200                     | ✏️               | Same scene                                                                                                                                                                                                                                                                                               |
-|                   | `…/set2_ISO1000`                                |            20 | 1000                    | ✏️               | Same scene                                                                                                                                                                                                                                                                                               |
-|                   | `…/set3_ISO2000`                                |            20 | 2000                    | ✏️               | Same scene; the ground truth for Part 0 and Part A, and the committed sample crop                                                                                                                                                                                                                        |
-| Drifting burst    | `Project2/Still-Life/unstable`                  |            ✏️ | ✏️                      | ✏️               | Same scene before the board: the tripod was slowly sinking, more than 1 px of drift across the set. Not used in the reported results                                                                                                                                                                     |
-| Dark frames       | `Project2/Dark_Frames/ISO{64,80,200,1000,2000}` |       12 each | 64, 80, 200, 1000, 2000 | ✏️ 1/10 s?       | Lens covered, current Lightroom raw profile                                                                                                                                                                                                                                                              |
-| Flat fields       | `Project3/linearity`                            | 52 (26 pairs) | 200                     | ✏️ range         | Uniformly lit white target ✏️ (what and how lit), pairs at increasing exposure for the photon transfer curve; one unpaired frame removed                                                                                                                                                                 |
-| Detector scenes   | `Project2/Detector_Scenes`                      |  43 (19 used) | 250 – 10000             | 1/10000 – 1/15 s | Everyday scenes with COCO objects (cars, cups, cats, birds, a laptop, a person, …) under LED (10), fluorescent (5), cloudy daylight (3) and incandescent (1) light; several at night, noisy, over-exposed or at odd angles. Choices and labels in [`misc/detector_scenes.csv`](misc/detector_scenes.csv) |
-| Project 1 charts  | (Project 1 repository)                          |               |                         |                  | ColorChecker under six lights, for the white balance gains and color matrices                                                                                                                                                                                                                            |
+| Set               | Folder (under `images/iPhone16/Lightroom/`)     |        Frames | ISO                     | Shutter          | What and how                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| :---------------- | :---------------------------------------------- | ------------: | :---------------------- | :--------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Still-life bursts | `Project2/Still-Life/stable/set5_ISO64`         |            26 | 64                      | 1/125 s          | Close-up of an autumn lawn: grass, pine needles, pine cones, leaves, a red apple, orange fungus. Tripod on a board (it had been sinking into the mud), static scene, overcast sky taken on 16th Nov. 2026 at 4 PM                                                                                                                                                                                                                         |
+|                   | `…/set4_ISO80`                                  |            20 | 80                      | 1/125 s          | Same scene                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|                   | `…/set1_ISO200`                                 |            20 | 200                     | 1/125 s          | Same scene                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|                   | `…/set2_ISO1000`                                |            20 | 1000                    | 1/125 s          | Same scene                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|                   | `…/set3_ISO2000`                                |            20 | 2000                    | 1/125 s          | Same scene; the ground truth for Part 0 and Part A, and the committed sample. Chosen as ground truth because it was already used in HW7, and because measurement showed it was quiet enough: averaged over 20 frames, its leftover noise is 1% of each demosaicing method's error (Part 0) and caps the ablation at 38 dB against a 26 dB baseline (Part A). Its single frames are noisy enough to give the denoiser real work in Part A. |
+| Drifting burst    | `Project2/Still-Life/unstable`                  |            30 | 200                     | 1/125 s          | Same scene before the board: the tripod was slowly sinking, more than 1 px of drift across the set. Not used in the reported results                                                                                                                                                                                                                                                                                                      |
+| Dark frames       | `Project2/Dark_Frames/ISO{64,80,200,1000,2000}` |       12 each | 64, 80, 200, 1000, 2000 | 1/10 s           | Lens covered, current Lightroom raw profile                                                                                                                                                                                                                                                                                                                                                                                               |
+| Flat fields       | `Project3/linearity`                            | 52 (26 pairs) | 200                     | 1/10000 - 1/2 s  | Uniformly lit white paper covering the lens pointed at an incandescent bulb, pairs at increasing exposure for the photon transfer curve; one unpaired frame removed                                                                                                                                                                                                                                                                       |
+| Detector scenes   | `Project2/Detector_Scenes`                      |  43 (19 used) | 250 – 10000             | 1/10000 – 1/15 s | Everyday scenes with COCO objects (cars, cups, cats, birds, a laptop, a person, …) under LED (10), fluorescent (5), cloudy daylight (3) and incandescent (1) light; several at night, noisy, over-exposed or at odd angles. Choices and labels in [`misc/detector_scenes.csv`](misc/detector_scenes.csv)                                                                                                                                  |
+| Project 1 charts  | (Project 1 repository)                          |               |                         |                  | ColorChecker under six lights, for the white balance gains and color matrices                                                                                                                                                                                                                                                                                                                                                             |
 
-> ✏️ `uv run python make_sample_data.py --tables-only` writes `output/project2/capture_inventory.md`
-> with every folder's exact frame counts, ISOs and shutter ranges; use it to fill the ✏️ cells.
->
 > ✏️ Worth recording too: the Lightroom capture settings (raw profile, any "enhance" options, the
 > 16:9 crop of the JPEGs), and why ISO 2000 was chosen for the ground-truth burst.
 
@@ -500,8 +497,8 @@ while matching the real noise.
 
 ### Where does the supervised network lose in raw PSNR?
 
-An unknown from Part B: at ISO 200, 1000 and 2000 the supervised DnCNN scores *below* the noisy
-frame in raw PSNR (by 0.27, 0.49 and 0.45 dB), yet about 1.2 dB *above* it in display PSNR.
+An unknown from Part B: at ISO 200, 1000 and 2000 the supervised DnCNN scores _below_ the noisy
+frame in raw PSNR (by 0.27, 0.49 and 0.45 dB), yet about 1.2 dB _above_ it in display PSNR.
 Noise2Noise is above the noisy frame on both scores (by 0.6 to 0.9 dB in raw PSNR). A denoiser
 that makes the raw data worse but the picture better needs an explanation.
 
@@ -570,6 +567,24 @@ configured for Claude Opus 5.5 (`claude-opus-5-5`). Gemini used for additional r
 - **Against analytic results.** Noise of a burst mean against σ/√N, synthetic noise against its
   model's mean and variance, SSIM against its closed form on a flat field, uncertainty propagation
   against Monte Carlo draws, and a gain estimate against the predicted regression-dilution bias.
+- **Invariance tests, the two kinds the assignment suggests** (a constant image reproduced
+  exactly; idempotence where a stage should be idempotent):
+  - Bilinear and MHC demosaicing of a flat color return it exactly, to 1e-15 and 1e-14, border
+    included, on even- and odd-sized images (`tests/test_demosaic.py`).
+  - The pipeline's demosaic stage does the same on four flat Bayer planes, to 1e-6
+    (`tests/test_isp.py`).
+  - An 18% gray in raw counts through black level, white balance, demosaicing, the color matrix and
+    the tone curve comes out at the analytic sRGB value, to 1e-5.
+  - Defect correction restores planted hot and dead pixels (two of them adjacent), changes nothing
+    else, and a second pass changes nothing: it is idempotent.
+  - The unsharp mask passes a constant unchanged, which is why sharpening before the black level
+    scores the same as sharpening right after it in the ablation.
+
+  Two gaps remain. Denoising is left out of the uniform-gray test, and no test checks that non-local
+  means leaves a flat input flat; the full-data ablation shows it indirectly (58.8 dB on noise-free
+  input). And the pipeline-level demosaic test checks only the interior, 4 px from the border; the
+  demosaicing routines themselves are tested border included.
+
 - **On synthetic data with known truth,** never tuning on the scored images: the non-local means
   strength, for example, was chosen on synthetic textures before any real frame was scored.
 - **Regression tests that reproduce the bug first.** When a bug was found, its test was confirmed
