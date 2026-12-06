@@ -423,3 +423,18 @@ def test_part_b_with_noise2noise_end_to_end(tmp_path, monkeypatch):
     assert not n2n_model.exists()
     _, meta = lrn.load_model(out / "partB" / "partB_dncnn_n2n.pt")
     assert meta["n_frame_pairs"] == 4 and meta["disjoint_from_test"] is False
+
+
+def test_n2n_target_bias_in_the_stabilized_domain_is_minus_rho_a_over_4():
+    """Review R15. Mean of f(noisy target) mapped back by the algebraic inverse sits -rho a / 4 below
+    the clean value, at every signal level (not shrinking with counts), for a full-variance target
+    (rho = 1, Poisson-Gaussian) and a smoothed one (rho = 0.6, Gaussian of that variance)."""
+    rng = np.random.default_rng(21)
+    a, b, n = 6.4e-4, 1.0e-6, 2_000_000
+    for x in (0.02, 0.1, 0.5):
+        t = rng.poisson(x / a, n) * a + rng.normal(0, np.sqrt(b), n)
+        got = isp.vst_inverse(isp.vst_forward(t, a, b).mean(), a, b) - x
+        assert got == pytest.approx(lrn.n2n_target_bias(a), rel=0.15), x
+        t = x + rng.normal(0, np.sqrt(0.6 * (a * x + b)), n)
+        got = isp.vst_inverse(isp.vst_forward(t, a, b).mean(), a, b) - x
+        assert got == pytest.approx(lrn.n2n_target_bias(a, 0.6), rel=0.15), x

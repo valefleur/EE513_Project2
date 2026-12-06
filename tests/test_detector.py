@@ -71,9 +71,10 @@ def test_labels_found_and_scene_statistics():
     m, se = det.scene_mean_se([0.2, 0.4, np.nan, 0.6])
     assert m == pytest.approx(0.4) and se == pytest.approx(0.2 / np.sqrt(3))
     two = pd.DataFrame({"scene": ["a", "a", "a", "b"], "score": [0.9, 0.9, 0.9, 0.5]})
-    mean, se = det.confidence_mean_se(two)
-    assert mean == pytest.approx(0.8)                   # over detections
+    mean, se, n = det.confidence_mean_se(two)
+    assert mean == pytest.approx(0.7) and n == 2        # mean of scene means, not 0.8 over detections
     assert se == pytest.approx(np.std([0.9, 0.5], ddof=1) / np.sqrt(2))   # over scene means
+    assert np.isnan(det.confidence_mean_se(two.iloc[:0])[0])
     assert project2.verdict(0.3, 0.1) == "helps" and project2.verdict(-0.3, 0.1) == "hurts"
     assert project2.verdict(0.1, 0.1) == "neutral" and project2.verdict(0.1, np.nan) == "n/a"
 

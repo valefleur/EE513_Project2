@@ -1765,10 +1765,11 @@ def detector_summary(args, info, dets, out_dir, data, denoiser_name):
     for v in DETECTOR_VERSIONS:
         ps = per_scene[per_scene.version == v]
         dv = dets[dets.version == v]
-        conf, conf_se = det.confidence_mean_se(dv)
+        conf, conf_se, conf_n = det.confidence_mean_se(dv)
         agr, agr_se = det.scene_mean_se(ps.agreement)
         lab, lab_se = det.scene_mean_se(ps.labels_found)
         rows.append({"version": v, "detections": len(dv), "confidence": conf, "confidence_se": conf_se,
+                     "confidence_scenes": conf_n,
                      "agreement": agr, "agreement_se": agr_se, "labels_found": lab, "labels_found_se": lab_se})
     summ = pd.DataFrame(rows)
     summ.to_csv(out_dir / "partC_detector_summary.csv", index=False)
@@ -1779,7 +1780,9 @@ def detector_summary(args, info, dets, out_dir, data, denoiser_name):
                    pm(r.labels_found, r.labels_found_se, 2)] for r in summ.itertuples()], left=(0,))
     report.say(f"Threshold {args.det_threshold}. Agreement with the phone JPEG: 2 x matches / (n_mine + n_phone), "
                f"a match being the same class with IoU > {args.det_iou}, mean ± se over scenes. Labels found: share "
-               f"of the scene's hand-labeled COCO classes detected. Mean confidence: over detections, se by scene.",
+               f"of the scene's hand-labeled COCO classes detected. Mean confidence: mean of per-scene means of the "
+               f"detections above the threshold, se over scenes; a version that finds only easy objects scores "
+               f"high, so it does not rank the versions.",
                indent=4, hang=4)
 
     # ---- which display stages help the detector ----
@@ -1814,7 +1817,8 @@ def detector_summary(args, info, dets, out_dir, data, denoiser_name):
                               f"{args.det_threshold}. Agreement: 2 $\\\\times$ matches / (detections in both), a match "
                               f"being the same class with IoU $>$ {args.det_iou}; labeled classes found: share of the "
                               f"scene's hand-labeled COCO classes detected. Uncertainties are standard errors over "
-                              f"scenes (confidence: of per-scene means). No version is ground truth.",
+                              f"scenes. Mean confidence: mean of per-scene means of the detections above the threshold, "
+                              f"a conditional mean that rises when only easy objects are found. No version is ground truth.",
                       output_path=str(latex), VERBOSE=False, align="lrrrr", label="tab:partC_detector")
     print(f"    LaTeX: {report.rel(latex)}")
     print("    tables (CSV): partC_detector_summary.csv, partC_stage_effects.csv, partC_per_scene.csv, "

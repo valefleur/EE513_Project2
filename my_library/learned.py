@@ -188,6 +188,12 @@ def train(cleans, levels, steps=STEPS, batch=BATCH, patch=PATCH, seed=SEED, devi
 # Noise2Noise: real noisy targets, no clean image (the ambition item)
 # ---------------------------------------------------------------------------
 
+def n2n_target_bias(a, rho=1.0):
+    """Second-order bias in linear units of a Noise2Noise network trained in the stabilized domain:
+    -rho a / 4, with rho the target's noise variance over a raw frame's (n2n_pairs docstring)."""
+    return -rho * a / 4.0
+
+
 def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1)):
     """Noise2Noise training pairs from one aligned burst: (frame i, frame i + 1), both noisy.
 
@@ -199,13 +205,21 @@ def n2n_pairs(stack, raw, shifts, a, b, exclude=range(TEST_FRAMES + 1)):
                 will meet at test time (the scored frames are unwarped too)
         target  frame j aligned to frame 0 (stack[j]) and moved onto frame i's grid
                 (burst.shift_to_frame), then divided by its brightness relative to frame i
-                (pair_gains: outdoor light drifts between frames, which would bias the expectation). The two resamplings smooth the target's noise, which only lowers
-                its variance; its mean, and so what the network learns, is unchanged.
+                (pair_gains: outdoor light drifts between frames, which would bias the expectation).
+                The two bilinear resamplings smooth the target's noise, lowering its variance by
+                a factor rho <= 1, which leaves the noise's mean at zero. They also blur the
+                target's scene, so the expected target is the blurred scene and the network learns
+                some of that blur (review R17, open).
     Both are stabilized with the burst's model (stabilize), the same domain as the supervised
-    network. One caveat, stated: the stabilizing transform is nonlinear, so the mean of a
-    stabilized noisy target is not exactly the stabilized clean value; the generalized Anscombe
-    transform's 3a^2/8 term makes the difference small except at the lowest counts (Makitalo &
-    Foi 2013). `exclude` keeps the noise-model frame and the scored frames out of training.
+    network. The stabilizing transform f is concave, so a noisy target's stabilized mean sits
+    below f(clean) (Jensen): to second order E[f(t)] = f(x) + f''(x) var(t) / 2. For
+    f(x) = (2/a) sqrt(a x + 3a^2/8 + b), f'(x) = (a x + c)^(-1/2) and f''(x) = -(a/2)(a x + c)^(-3/2)
+    with c = 3a^2/8 + b; with var(t) = rho (a x + b) ~ rho (a x + c), the network's target is
+    offset by -(rho a / 4)(a x + c)^(-1/2) in stabilized units, and after the inverse (divide by
+    f') by -rho a / 4 in linear units: the same at every signal level, not shrinking with counts,
+    and small because a is small (at most ~1.6e-4 of full scale, 0.6 DN, at ISO 2000). The 3a^2/8
+    term plays no part in it. A supervised target is clean and has no such offset (review R15;
+    learned.n2n_target_bias). `exclude` keeps the noise-model frame and the scored frames out of training.
     A border of the largest shift is cut off, where the shifted target has no real data.
 
     Parameters

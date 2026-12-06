@@ -282,14 +282,24 @@ def scene_mean_se(values):
 
 
 def confidence_mean_se(dets):
-    """Mean confidence over all detections, with a standard error clustered by scene.
+    """Mean confidence as the mean of per-scene means, with its standard error over scenes (review R16).
 
     Detections in one scene are not independent (same lighting, same noise, often the same object found
-    twice), so the uncertainty is the standard error of the per-scene means, not of the detections.
+    twice), so the scene is the unit: the estimate and its uncertainty both come from the per-scene
+    means, sd / sqrt(n_scenes). (Pooling over detections would weight busy scenes more than the standard
+    error assumes.) Scenes with no detections above the threshold have no confidence and drop out.
+
+    Read with care: only detections above the threshold are averaged, so this is a conditional mean. A
+    version that finds only the easy objects scores high (the minimal raw path does), so it is not a
+    measure of how well a version serves the detector; agreement and labels found are.
     dets: DataFrame with columns scene and score.
+
+    Returns
+    -------
+    (mean, se, n_scenes)
     """
     if dets.empty:
-        return float("nan"), float("nan")
+        return float("nan"), float("nan"), 0
     per_scene = dets.groupby("scene")["score"].mean()
     se = float(per_scene.std(ddof=1) / np.sqrt(len(per_scene))) if len(per_scene) > 1 else float("nan")
-    return float(dets["score"].mean()), se
+    return float(per_scene.mean()), se, int(len(per_scene))
