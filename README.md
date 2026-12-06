@@ -20,8 +20,7 @@ Everything is measured with an uncertainty, every stage is tested against an ind
 implementation or an analytic result, and the one-command run below reproduces it all on a small
 committed sample of the data.
 
-> ✏️ Notes to myself are marked ✏️ (things to fill in or refresh), 📊 (a figure the code makes
-> that would illustrate a point) and 📋 (a table the code makes). Remove the markers once done.
+> ✏️ Notes to myself are marked ✏️ (things to fill in). Remove the markers once done.
 
 ## Quick start
 
@@ -147,100 +146,267 @@ raw DN ─► black level ─► defective pixels ─► lens shading ─► whi
 
 ## Results
 
-All numbers are from [`results2.json`](results2.json) (full capture set, ± one standard error).
+All numbers are from [`results2.json`](results2.json) and the full-data log
+[`misc/project2_full_data_output.txt`](misc/project2_full_data_output.txt) (full capture set,
+± one standard error).
 
-> ✏️ Rerun `uv run python project2.py --data full` after the last code change, then refresh this
-> table from `results2.json` and the logs in `misc/`.
-
-| Question                                                   | Measurement                            | Result                                         |
-| :--------------------------------------------------------- | :------------------------------------- | :--------------------------------------------- |
-| Demosaicing, against the averaged 2 × 2 reference (Part 0) | PSNR, bilinear vs. MHC                 | 39.84 ± 0.71 vs. 39.77 ± 0.69 dB               |
-| Black level moved after defects and shading (Part A)       | PSNR cost                              | 17.8 ± 0.6 dB                                  |
-| White balance swapped with demosaicing                     | PSNR cost                              | 3.01 ± 0.13 dB                                 |
-| Sharpening moved first, before black level                 | PSNR cost                              | 0.63 ± 0.03 dB                                 |
-| Denoising at ISO 2000 (Part B), display PSNR               | noisy / NLM / DnCNN                    | 29.27 ± 0.13 / 29.53 ± 0.14 / 30.42 ± 0.15 dB  |
-| Denoising at ISO 2000, SSIM                                | NLM / DnCNN                            | 0.907 ± 0.003 / 0.930 ± 0.002                  |
-| Denoising at ISO 2000, LPIPS (lower is better)             | NLM / DnCNN                            | 0.047 ± 0.004 / 0.042 ± 0.002                  |
-| Noise2Noise vs. supervised DnCNN                           | display PSNR, paired                   | ahead at every ISO, +0.7 to +3.0 dB ✏️ refresh |
-| Learned stage, 4030 × 3022 frame (Part C)                  | latency, CPU / Apple M1 GPU            | 1170 ± 39 / 187 ± 2 ms                         |
-| Whole pipeline, 12 MP frame                                | time per frame                         | 2.71 ± 0.22 s; demosaicing 49%                 |
-| Detector, 19 scenes                                        | detections: phone / mine / raw minimal | 99 / 79 / 46                                   |
-| Detector agreement with the phone JPEG                     | mine / raw minimal                     | 0.72 ± 0.06 / 0.47 ± 0.09                      |
+| Question | Measurement | Result |
+| :-- | :-- | :-- |
+| Demosaicing against the averaged 2 × 2 reference (Part 0) | PSNR, bilinear vs. MHC | 39.84 ± 0.71 vs. 39.77 ± 0.69 dB |
+| Same, with red and blue co-sited in the reference | MHC − bilinear | +1.03 ± 0.05 dB |
+| Black level moved after defects and shading (Part A) | PSNR cost | 17.8 ± 0.6 dB |
+| White balance swapped with demosaicing | PSNR cost | 3.01 ± 0.13 dB |
+| Sharpening moved first, before black level | PSNR cost | 0.63 ± 0.03 dB |
+| Denoising at ISO 2000 (Part B), display PSNR | noisy / NLM / DnCNN | 29.27 ± 0.13 / 29.53 ± 0.14 / 30.42 ± 0.15 dB |
+| Denoising at ISO 2000, SSIM | NLM / DnCNN | 0.907 ± 0.003 / 0.930 ± 0.002 |
+| Denoising at ISO 2000, LPIPS (lower is better) | NLM / DnCNN | 0.047 ± 0.004 / 0.042 ± 0.002 |
+| Supervised DnCNN vs. non-local means, all five ISOs | display PSNR, paired | ahead at every ISO, +0.89 to +1.22 dB |
+| Noise2Noise vs. supervised DnCNN, all five ISOs | display PSNR, paired | ahead at every ISO, +0.68 to +0.90 dB |
+| Learned stage, 4030 × 3022 frame (Part C) | latency, CPU / Apple M1 GPU | 1117 ± 27 / 191 ± 3 ms |
+| Whole pipeline, 12 MP frame | time per frame | 2.71 ± 0.22 s; demosaicing 49% |
+| Detector, 19 scenes | detections: phone / mine / raw minimal | 99 / 79 / 46 |
+| Detector agreement with the phone JPEG | mine / raw minimal | 0.72 ± 0.06 / 0.47 ± 0.09 |
 
 ### What the numbers say
 
-**The ground truth matters as much as the algorithm.** Against the averaged 2 × 2 reference,
-Malvar-He-Cutler (MHC) demosaicing ties bilinear, which contradicts the literature. The reason is
-the reference, not the algorithm: in each 2 × 2 block the red and blue samples come from opposite
-corners, so at sharp edges the reference itself has a slight color misregistration that MHC's
-cross-channel correction is penalized for. With red and blue moved to the block center, MHC comes
-out about 1 dB ahead.
+#### The ground truth matters as much as the algorithm
 
-> 📋 **Table to add:** `output/project2/part0/part0_demosaic_psnr_ssim.txt`, with the single-frame
-> and co-sited rows. It shows the noise share of each score, and the ranking flipping with the
-> reference.
->
-> 📊 **Figure to add:** `output/project2/part0/part0_crop_busiest.png`, the most detailed crop
-> under both demosaicers.
+Against the averaged 2 × 2 reference, Malvar-He-Cutler (MHC) demosaicing ties bilinear, which
+contradicts the literature. The reason is the reference, not the algorithm: in each 2 × 2 block the
+red and blue samples come from opposite corners, so at sharp edges the reference itself has a slight
+color misregistration that MHC's cross-channel correction is penalized for. With red and blue moved
+to the block center (co-sited), MHC comes out 1.03 dB ahead. A single frame as the reference is
+worse still: its own noise makes up a fifth to a quarter of each score, and it ranks MHC last.
 
-**Order matters, and the black level matters most.** Subtracting the black level after shading
-correction costs about 18 dB, because the shading correction amplifies the electronic offset by up
-to five times in the corners before it is removed. The famous stage, demosaicing, is worth about
-0.1 dB against the unbiased Part 0 reference (bilinear vs. MHC). White balance after demosaicing leaves colored fringes on every grass
-blade (3 dB). Sharpening the raw data first (0.6 dB) amplifies noise the denoiser then cannot
-remove, which is one clue to what Lightroom's raw processing does to these files.
+| Reference | Bilinear PSNR | MHC PSNR | MHC − bilinear | Bilinear SSIM | MHC SSIM | Noise share of MSE |
+| :-- | --: | --: | --: | --: | --: | --: |
+| Averaged burst (20 frames), 2 × 2 blocks | 39.84 ± 0.71 | 39.77 ± 0.69 | −0.08 ± 0.05 | 0.9678 | 0.9647 | 1% |
+| Averaged, red and blue co-sited | 39.76 ± 0.71 | 40.79 ± 0.70 | **+1.03 ± 0.05** | 0.9668 | 0.9715 | 1–2% |
+| Averaged, 2 × 2 box means | 36.80 ± 0.57 | 38.12 ± 0.56 | +1.32 ± 0.03 | 0.9320 | 0.9491 | 0% |
+| Single frame | 39.11 ± 0.64 | 38.81 ± 0.60 | −0.30 ± 0.05 | 0.9573 | 0.9511 | 19–25% |
 
-> 📊 **Figure to add:** `output/project2/partA/partA_ablation_crops.png`, the same crop under every
-> ablation. The white-balance fringes and the black-level haze are visible at a glance.
->
-> 📋 **Table to add:** `output/project2/partA/partA_ablation.txt`, the full ablation including
-> "black level removed", "denoising removed" and "lens shading removed".
->
-> 📊 **Figure to add:** `output/project2/calibration/partA_shading_maps.png`, the four channels'
-> lens shading, falling to about 0.21 in the corners.
+*PSNR in dB, linear light, 4-px margin; ± is the scene-sampling standard error over 6 × 8 tiles,
+paired by tile for the difference. Noise share: the part of each method's error that the
+reference's own noise accounts for.*
 
-**A camera's ISO is not just a gain knob.** The conversion gain measured at ISO 2000 (2.34 DN per
-electron) is far below what Project 1's ISO 64 value scaled by ISO would predict, and the read
-noise in electrons falls as ISO rises: some of the "ISO" happens before the analog-to-digital
-converter and some after.
+<img width="500" alt="part0_crop_busiest" src="https://github.com/user-attachments/assets/8bbf6f8e-0eda-4a68-a38d-4f4f64ee622c" />
 
-> 📊 **Figure to add:** `output/project2/noise_iso/noise_iso_K_vs_iso.png`, conversion gain
-> against ISO on log axes, next to the pure-gain line and the camera's own DNG noise profile.
+*Figure 1. The most detailed crop of the ISO 2000 still life, magnified: the averaged-burst
+reference, bilinear demosaicing and MHC demosaicing of its re-mosaicked version. Fine, high-contrast
+edges like these grass blades are where the two methods differ, and where the reference's own
+red/blue misregistration matters.*
 
-**A small network beats a good classical denoiser, and real noise beats a model of it.** At ISO
-2000 the supervised DnCNN beats non-local means by 0.9 dB, with better SSIM and LPIPS too; in the
-earlier full run it led at all five ISOs, including 64 and 80, which it never trained on ✏️ refresh
-the per-ISO margins from `partB_denoise.txt`. The Noise2Noise copy, which never saw a clean image, beats the
-supervised one at every ISO. Its likely advantage is that real raw noise is not white: neighboring
-pixels are correlated by about +0.03 to +0.14, a sign of a smoothing step in Lightroom's raw
-processing, and the synthetic Poisson-Gaussian training noise has no such correlation. (A second
-explanation, that Noise2Noise trained on the same scene, is discussed under "What I would do next".)
+#### Order matters, and the black level matters most
 
-> 📋 **Table to add:** `output/project2/partB/partB_denoise.txt`, all five ISOs, with the
-> DnCNN − NLM and N2N − DnCNN rows.
->
-> 📊 **Figure to add:** `output/project2/partB/partB_crop_dncnn_loses.png` and
-> `partB_crop_dncnn_wins.png`, where the network loses and wins most against NLM, each labeled
-> faithful, erased or fabricated by a high-pass test rather than by eye.
->
-> 📊 **Figure to add:** `output/project2/partB/partB_training_loss.png` next to
-> `partB_n2n_training_loss.png`. Noise2Noise's loss sits higher by design: a noisy target's own
-> noise can't be learned away.
+Subtracting the black level after shading correction costs about 18 dB, because the shading
+correction amplifies the electronic offset by up to five times in the corners before it is removed.
+The famous stage, demosaicing, is worth about 1 dB against the fair (co-sited) reference. White
+balance after demosaicing leaves colored fringes on every grass blade (3 dB). Sharpening the raw
+data first (0.6 dB) amplifies noise the denoiser then cannot remove. Two rows surprise: lens shading
+is the second most expensive stage to skip (9.8 dB), and removing sharpening *improves* the score
+by 1 dB, because sharpening amplifies the noise the denoiser leaves behind.
 
-**The phone is about a thousand times faster, and the detector mostly doesn't care how pretty the
-picture is.** The learned stage takes 187 ms on the M1's GPU and 1.2 s on its CPU; the whole Python
-pipeline takes 2.7 s per frame, dominated by demosaicing, against a few milliseconds on the phone's
-fixed-function ISP. For the detector, my pipeline finds most of what the phone's JPEG finds (0.72
-agreement), and far more than a minimal raw conversion does (0.47). No single display stage
-(sharpening, the tone curve, the color matrix, denoising) makes a difference beyond its
-uncertainty: what a machine needs is a properly exposed, white-balanced, demosaiced image, not a
-beautiful one.
+| Stage | Change | PSNR (dB) | SSIM | Cost (dB) | Clean input (dB) |
+| :-- | :-- | --: | --: | --: | --: |
+| Correct pipeline | none (baseline) | 26.43 ± 0.19 | 0.800 | — | 58.8 |
+| Black level | moved after defect correction and lens shading | 8.64 ± 0.36 | 0.516 | +17.79 ± 0.59 | 8.7 |
+| White balance | swapped with demosaicing | 23.42 ± 0.18 | 0.754 | +3.01 ± 0.13 | 27.2 |
+| Sharpening | moved first, before black level | 25.80 ± 0.21 | 0.788 | +0.63 ± 0.03 | 41.1 |
+| Black level | removed (pedestal left in) | 6.77 ± 0.12 | 0.345 | +19.66 ± 0.14 | 6.8 |
+| Demosaicing | bilinear instead of MHC | 23.92 ± 0.21 | 0.695 | +2.51 ± 0.16 | 26.7 |
+| Denoising (NLM) | removed | 24.63 ± 0.23 | 0.725 | +1.80 ± 0.16 | identical |
+| Lens shading | removed | 16.61 ± 0.45 | 0.740 | +9.81 ± 0.51 | 17.0 |
+| Defect correction | removed | 26.43 ± 0.19 | 0.800 | +0.00 ± 0.00 | 58.3 |
+| Sharpening | removed | 27.39 ± 0.19 | 0.820 | −0.96 ± 0.04 | 36.0 |
 
-> 📊 **Figure to add:** `output/project2/partC/partC_detections.png`, three scenes as the phone,
-> my pipeline and the minimal raw path show them, with the detector's boxes.
->
-> 📋 **Table to add:** `output/project2/partC/partC_detector.txt`, and the stage-effect table from
-> the Part C log (`partC_stage_effects.csv`).
+*Display sRGB, 8-px margin. Truth: the correct pipeline without denoising on the mean of 19 aligned
+frames; test: one other frame, same exposure for every row. Cost: baseline PSNR minus the row's,
+paired by tile (positive = the correct pipeline is better). Clean input: the same pipeline run on
+the noise-free mean, which separates a change's effect on the image itself from its interaction
+with noise. Because the truth is the correct pipeline's own output, the demosaicing and
+white-balance rows are partly scored for differing from it; Part 0 is the unbiased demosaicing
+comparison. The truth's own residual noise caps any row at about 38 dB.*
+
+<img width="500" alt="partA_ablation_crops" src="https://github.com/user-attachments/assets/fc7cb0cb-1b5f-4c5b-b283-5789a462087c" />
+
+*Figure 2. The same crop of the ISO 2000 still life through the truth, the correct pipeline and
+every ablation in the table above, all at the same exposure, so a change in brightness counts as
+an error. The rows that cost the most (black level, lens shading) are the ones that change the
+picture most visibly; the sharpening rows differ only in their grain.*
+
+<img width="1000" alt="partA_shading_maps" src="https://github.com/user-attachments/assets/749a3276-e9a2-4293-bb3b-1a997a4353b4" />
+
+*Figure 3. Lens shading measured from 8 flat fields at ISO 200, per Bayer channel, each relative to
+its own center (left four), and the color shading R/G and B/G (right two). The lens passes only
+about 21% of the center's light to the corners, in every channel alike, so color shading is under
+a few percent; correcting it multiplies corner pixels, and their noise, by about five.*
+
+#### A camera's ISO is not just a gain knob
+
+Pure analog gain would make the conversion gain K rise in proportion to ISO. Up to about ISO 430
+the camera does raise its analog gain (K rises, though more slowly than ISO); above that, the DNG
+files carry a *BaselineExposure* tag (1.21 EV at ISO 1000, 2.21 EV at
+ISO 2000) that tells the raw converter to brighten the image, and the raw numbers themselves stop
+getting brighter. So K at ISO 2000 is 2.34 DN per electron, not the 7.9 that scaling Project 1's
+ISO 64 value would predict, and the read noise referred to electrons falls from 2.9 e⁻ at ISO 64 to
+1.5 e⁻ at ISO 2000, the usual benefit of amplifying before the analog-to-digital converter.
+
+| ISO | K, burst fit (DN/e⁻) | Read noise (e⁻) | BaselineExposure (EV) | Analog ISO | K if ISO were pure gain (DN/e⁻) |
+| --: | --: | --: | --: | --: | --: |
+| 64 | 0.634 ± 0.020 | 2.91 ± 0.09 | 0.00 | 64 | 0.253 |
+| 80 | 0.673 ± 0.018 | 2.88 ± 0.08 | 0.01 | 79 | 0.317 |
+| 200 | 1.088 ± 0.004 | 2.24 ± 0.01 | 0.02 | 197 | 0.791 |
+| 1000 | 2.093 ± 0.012 | 1.72 ± 0.01 | 1.21 | 432 | 3.956 |
+| 2000 | 2.341 ± 0.007 | 1.55 ± 0.00 | 2.21 | 432 | 7.912 |
+
+*K: the slope of variance against signal, one never-scored burst frame against the mean of the
+others, with the read-noise floor fixed from the dark frames. Analog ISO = ISO / 2^BaselineExposure.
+Pure-gain K: Project 1's ISO 64 value (0.2532 DN/e⁻) × ISO / 64.*
+
+<img width="500" alt="noise_iso_K_vs_iso" src="https://github.com/user-attachments/assets/19412e64-8172-4852-a5a2-f78efcca346b" />
+
+*Figure 4. Conversion gain against ISO on log axes: the burst fits per pixel and from block means,
+the camera's own DNG noise profile, and the dashed line pure analog gain would follow. The
+measurements flatten above about ISO 430, where BaselineExposure takes over, while the line keeps
+rising. They also sit above the line at low ISO (2× at ISO 64), which the block-mean fits suggest is
+partly the noise correlation below.*
+
+#### The raw noise is not white
+
+The cleanest test is a pair of flat fields (no scene, no alignment): subtract one from the other and
+correlate each pixel with its neighbors. Horizontal and vertical neighbors are uncorrelated (+0.001,
++0.002), but diagonal neighbors, which in the RGGB mosaic pair the two greens or red with blue, are
+correlated by +0.10, and same-color neighbors two pixels apart are slightly anticorrelated (−0.02 to
+−0.03). Pixel-independent Poisson-Gaussian noise would give zero everywhere. Some step in
+Lightroom's raw processing, or crosstalk on the sensor itself, couples the pixels, and the faint
+same-color anticorrelation is the signature of a mild sharpening.
+
+#### A small network beats a good classical denoiser, and real noise beats a model of it
+
+The supervised DnCNN beats non-local means at every ISO, by 0.9 to 1.2 dB in display PSNR, with
+better SSIM and LPIPS too, and its lead is largest at ISO 64 and 80, which it never trained on. The
+Noise2Noise copy, which never saw a clean image, beats the supervised one at every ISO by 0.7 to
+0.9 dB, and its lead grows with the noise. Its likely advantage is that it learned the real,
+correlated noise from real frames, while the supervised network learned only the white synthetic
+noise of the Poisson-Gaussian model. (A second explanation, that Noise2Noise trained on the same
+scene, is discussed under "What I would do next".)
+
+One more pattern is worth a look: on the linear raw planes, the supervised DnCNN scores slightly
+*below* the noisy input at ISO 200 and above, while Noise2Noise gains about 1 dB there. The display
+score weights the shadows, which the sRGB tone curve stretches. One reading is that the supervised
+network's win comes from the dark regions, while in the bright regions that dominate raw PSNR it
+adds a small error of its own. This is untested; "What I would do next" describes the check.
+
+| ISO | Noisy | NLM | DnCNN | N2N | DnCNN − NLM | N2N − DnCNN |
+| --: | --: | --: | --: | --: | --: | --: |
+| 64 | 26.15 ± 0.16 | 27.09 ± 0.20 | 28.31 ± 0.20 | 28.99 ± 0.22 | +1.22 ± 0.04 | +0.68 ± 0.04 |
+| 80 | 26.90 ± 0.27 | 27.64 ± 0.32 | 28.75 ± 0.30 | 29.49 ± 0.34 | +1.11 ± 0.05 | +0.74 ± 0.05 |
+| 200 | 29.03 ± 0.23 | 29.29 ± 0.24 | 30.26 ± 0.25 | 31.12 ± 0.28 | +0.97 ± 0.05 | +0.86 ± 0.04 |
+| 1000 | 29.73 ± 0.06 | 29.95 ± 0.07 | 30.89 ± 0.10 | 31.75 ± 0.12 | +0.94 ± 0.06 | +0.87 ± 0.04 |
+| 2000 | 29.27 ± 0.13 | 29.53 ± 0.14 | 30.42 ± 0.15 | 31.32 ± 0.18 | +0.89 ± 0.05 | +0.90 ± 0.04 |
+
+*Display PSNR in dB on real held-out frames: four frames per burst, each against the aligned mean of
+the burst's other frames, through Part A's render without sharpening. ± combines the spread over
+the four frames with the scene-sampling error over tiles; differences are paired. Both networks
+trained at ISO 200, 1000 and 2000.*
+
+| ISO | SSIM NLM | SSIM DnCNN | SSIM N2N | LPIPS NLM | LPIPS DnCNN | LPIPS N2N |
+| --: | --: | --: | --: | --: | --: | --: |
+| 64 | 0.854 | 0.896 | 0.911 | 0.091 | 0.068 | 0.068 |
+| 80 | 0.869 | 0.904 | 0.918 | 0.077 | 0.060 | 0.060 |
+| 200 | 0.905 | 0.929 | 0.941 | 0.049 | 0.041 | 0.039 |
+| 1000 | 0.913 | 0.936 | 0.946 | 0.045 | 0.037 | 0.035 |
+| 2000 | 0.907 | 0.930 | 0.941 | 0.047 | 0.042 | 0.040 |
+
+*SSIM (higher is better) and LPIPS (lower is better) on the same pairs; standard errors are 0.001
+to 0.007, in `misc/project2_full_data_output.txt`. By LPIPS, the two networks tie at ISO 64 and 80.*
+
+<img width="500" alt="partB_crop_dncnn_loses" src="https://github.com/user-attachments/assets/620936db-1077-4d80-bee0-ac8f5152e1d7" />
+
+*Figure 5. ISO 2000: the crop where the DnCNN does worst against non-local means. Noisy frame, NLM,
+DnCNN, the truth (mean of the other frames) and the DnCNN's error ×4. Its detail is judged
+faithful by a high-pass test (88% of the truth's fine-scale energy, correlated with it) rather than
+by eye: it loses detail slightly, but invents none.*
+
+<img width="500" alt="partB_crop_dncnn_wins" src="https://github.com/user-attachments/assets/30a320f0-16df-422d-ab6b-ab25770cb487" />
+
+*Figure 6. ISO 2000: the crop where the DnCNN does best against non-local means, laid out as in
+Figure 5. Also judged faithful (87% of the truth's fine-scale energy).*
+
+<img width="500" alt="partB_training_loss" src="https://github.com/user-attachments/assets/d43dad1d-68be-4507-b07c-2feb69b1f18b" />
+<img width="500" alt="partB_n2n_training_loss" src="https://github.com/user-attachments/assets/7143132d-0ba2-49a9-b5a2-9fd4b0f216dd" />
+
+*Figures 7 and 8. Training loss of the supervised DnCNN (left) and of the Noise2Noise copy (right),
+3000 steps each, with the input's own noise variance (doing nothing) dashed. The Noise2Noise loss
+sits higher by design: its target is noisy, and a target's own noise can't be learned away, so its
+loss is no measure of how well it denoises.*
+
+#### The phone is about a thousand times faster
+
+The learned stage takes 191 ms on the M1's GPU and 1.1 s on its CPU. The whole Python pipeline
+takes 2.7 s per 12 MP frame, half of it demosaicing, against a few milliseconds on the phone's
+fixed-function ISP.
+
+| Learned stage, one 4030 × 3022 frame | Mean (ms) | SD (ms) |
+| :-- | --: | --: |
+| onnxruntime, CPU (Apple M1, 8 cores) | 1117 | 27 |
+| onnxruntime, Core ML | 351 | 5 |
+| PyTorch, Apple GPU (MPS) | 191 | 3 |
+
+*10 runs each after one discarded warm-up run. The ONNX export matches PyTorch to 2.4 × 10⁻⁷,
+float32's own rounding.*
+
+| Pipeline stage | Mean (s) | Share |
+| :-- | --: | --: |
+| Demosaicing (MHC) | 1.32 | 49% |
+| Tone curve | 0.65 | 24% |
+| Denoising (DnCNN, GPU) | 0.36 | 13% |
+| Sharpening | 0.20 | 7% |
+| Color matrix | 0.10 | 4% |
+| Black level, white balance, shading, defects | 0.07 | 3% |
+| **Total** | **2.71 ± 0.22** | 100% |
+
+*Mean over the 19 detector scenes, full 12 MP frames.*
+
+#### A machine needs a proper image, not a beautiful one
+
+My pipeline finds most of what the phone's JPEG finds (0.72 agreement) and far more than a minimal
+raw conversion does (0.47). No single display stage (sharpening, the tone curve, the color matrix,
+denoising) changes the detector's results beyond its uncertainty: what a machine needs is a
+properly exposed, white-balanced, demosaiced image.
+
+| Version | Detections | Mean confidence | Agreement with phone | Labeled classes found |
+| :-- | --: | --: | --: | --: |
+| Phone JPEG | 99 | 0.854 ± 0.024 | — | 0.76 ± 0.09 |
+| My ISP | 79 | 0.851 ± 0.025 | 0.723 ± 0.058 | 0.74 ± 0.09 |
+| Raw minimal | 46 | 0.843 ± 0.034 | 0.468 ± 0.087 | 0.52 ± 0.11 |
+| My ISP, no sharpening | 76 | 0.850 ± 0.024 | 0.727 ± 0.057 | 0.74 ± 0.09 |
+| My ISP, no tone curve | 61 | 0.843 ± 0.032 | 0.668 ± 0.067 | 0.72 ± 0.10 |
+| My ISP, no color matrix | 77 | 0.871 ± 0.024 | 0.773 ± 0.052 | 0.74 ± 0.09 |
+| My ISP, no denoising | 81 | 0.826 ± 0.022 | 0.684 ± 0.062 | 0.74 ± 0.09 |
+
+*Faster R-CNN (ResNet-50 FPN v2, COCO weights) at confidence 0.5 on 19 scenes. Agreement:
+2 × matches / (detections in both images), a match being the same class with IoU > 0.5, mean ± se
+over scenes. Labeled classes found: the share of each scene's hand-labeled COCO classes detected.
+Mean confidence: the mean of per-scene means; a version that finds only easy objects scores high,
+so it does not rank the versions. No version is ground truth.*
+
+| Stage removed | Agreement: with − without | Verdict | Labels found: with − without | Verdict |
+| :-- | --: | :-- | --: | :-- |
+| Sharpening | −0.003 ± 0.006 | neutral | 0.00 ± 0.00 | neutral |
+| sRGB tone curve | +0.055 ± 0.060 | neutral | +0.02 ± 0.06 | neutral |
+| Color matrix | −0.049 ± 0.044 | neutral | 0.00 ± 0.03 | neutral |
+| Denoising | +0.039 ± 0.038 | neutral | 0.00 ± 0.00 | neutral |
+
+*My ISP minus my ISP without that stage, paired over scenes (removing the tone curve keeps the
+exposure). "Helps" or "hurts" would need a difference more than two standard errors from zero.*
+
+<img width="500" alt="partC_detections_6" src="https://github.com/user-attachments/assets/22c3c0bc-0042-4146-823a-7c614d77dd0b" />
+
+*Figure 9. Three of the 19 detector scenes (`APC_0895`, a bird; `APC_0897`, a teddy bear at an odd
+angle; `APC_0898`, a cat; ISO 500 under LED light) as the phone's JPEG, my pipeline and the minimal
+raw conversion show them, with every detection above 0.5. The minimal raw version, linear and so
+much darker without a tone curve, finds fewer objects on this page (7 against my pipeline's 10 and the phone's 11).*
 
 One scene, `APC_0836`, was removed from Part C because it was also one of the denoiser's training
 frames. Removing it moved the agreement with the phone from 0.710 to 0.723, well within the
@@ -272,13 +438,12 @@ procedure matters more than the files.
 > ✏️ Worth recording too: the Lightroom capture settings (raw profile, any "enhance" options, the
 > 16:9 crop of the JPEGs), and why ISO 2000 was chosen for the ground-truth burst.
 
-## What I would do next: is it the noise model, or the scene?
+## What I would do next
 
-> ✏️ The per-ISO margins below come from the run before the Fourier-shift alignment change;
-> refresh them from the next full Part B run.
+### Is it the noise model, or the scene?
 
 On the full data, the Noise2Noise (N2N) DnCNN beat the supervised DnCNN at every ISO, by
-+0.71 ± 0.15 dB (ISO 1000) to +3.00 ± 0.18 dB (ISO 80) in display PSNR, paired over the same
++0.68 ± 0.04 dB (ISO 64) to +0.90 ± 0.04 dB (ISO 2000) in display PSNR, paired over the same
 held-out frames. Both networks have the same architecture, training steps, seed and training ISOs
 (200, 1000, 2000), and both work in the same variance-stabilized domain. Only the training data
 differs:
@@ -290,9 +455,9 @@ differs:
   test crop. No clean image, and no noise model: the network learns an _implicit_ one from the
   frames themselves.
 
-The real raw noise is not white. Neighboring pixels in the scene-free difference of two frames are
-correlated by about +0.03 to +0.14. The sign matters: smoothing or interpolation makes neighbor
-correlation _positive_ so the cause is some smoothing step in Lightroom's raw processing.
+The real raw noise is not white (see "The raw noise is not white" above): diagonal neighbors in the
+mosaic are correlated by about +0.10, and same-color neighbors two pixels apart are slightly
+anticorrelated.
 
 My explanation is that the supervised network never saw correlated noise, so it lets the
 correlated part through, while N2N learned it from real frames. But a second explanation fits too:
@@ -300,11 +465,15 @@ correlated part through, while N2N learned it from real frames. But a second exp
 test crop (no test pixel was used, but the texture is the same), while the supervised network
 trained on unrelated detector scenes.
 
-The pattern of the margins suggests scene match explains part of the win. N2N's lead is largest at
-ISO 64 and 80 (+2.66 and +3.00 dB), where neither network trained and noise matters least, so
-preserving texture matters most. It is smallest at ISO 1000 and 2000 (+0.71 and +1.26 dB), where
-noise dominates. At ISO 1000, N2N's LPIPS is even slightly worse than the supervised network's
-(0.042 vs. 0.039) while its PSNR is better.
+The pattern of the margins now leans toward the noise model. N2N's lead grows with the noise, from
++0.68 dB at ISO 64 to +0.90 dB at ISO 2000, which is what a better model of the noise would do; a
+scene-match advantage would show most where noise matters least, at low ISO, where by LPIPS the
+two networks tie. An earlier run, which aligned frames with bilinear interpolation, showed the
+opposite pattern and larger margins (+0.7 to +3.0 dB, largest at low ISO). Bilinear interpolation
+smooths the noise of every resampled frame, including the averaged truths, so part of that earlier
+pattern came from the measurement itself; aligning with an all-pass Fourier shift removed it. The
+lesson cuts both ways: the conclusion moved when the measurement improved, so the checks below
+are still worth running.
 
 Two checks would separate the explanations:
 
@@ -318,8 +487,8 @@ Two checks would separate the explanations:
 
 2. **Look at what each network leaves behind.** For each method, compute the neighbor correlation
    (or the noise power spectrum) of its error, output minus truth, on the held-out pairs.
-   - If the supervised network passes the correlated noise through, its error should show the same
-     positive neighbor correlation as the raw noise.
+   - If the supervised network passes the correlated noise through, its error should show the
+     same diagonal correlation as the raw noise.
    - N2N's error should be closer to white.
 
    This needs no training, only the outputs Part B already produces.
@@ -328,6 +497,38 @@ If check 1 points to the noise model, the natural fix for the supervised network
 synthetic noise with the measured correlation (white Poisson-Gaussian noise passed through a small
 filter fitted to the measured autocorrelation), which keeps the advantages of a parametric model
 while matching the real noise.
+
+### Where does the supervised network lose in raw PSNR?
+
+An unknown from Part B: at ISO 200, 1000 and 2000 the supervised DnCNN scores *below* the noisy
+frame in raw PSNR (by 0.27, 0.49 and 0.45 dB), yet about 1.2 dB *above* it in display PSNR.
+Noise2Noise is above the noisy frame on both scores (by 0.6 to 0.9 dB in raw PSNR). A denoiser
+that makes the raw data worse but the picture better needs an explanation.
+
+The two scores weight brightness very differently:
+
+- **Raw PSNR** is computed on linear data. Shot noise grows with the signal (variance = a·x + b),
+  so the brightest pixels carry the largest errors and dominate the mean squared error. It is
+  mostly a score of the highlights.
+- **Display PSNR** is computed after the sRGB tone curve, which stretches the shadows and
+  compresses the highlights. It is mostly a score of the dark and middle tones.
+
+My hypothesis is that the supervised network denoises the shadows well and adds a small error of
+its own in the bright regions, such as softened texture or a slight brightness bias. That would
+point back at its training noise: the synthetic white noise matches the real noise least where
+the signal, and so the shot noise and its correlation, is largest.
+
+**The check:** group the pixels of every scored frame into 8 to 10 bins by the truth's brightness,
+and in each bin compute the mean squared error of the noisy frame, NLM, the DnCNN and Noise2Noise,
+with the same frame-and-tile uncertainty as the rest of Part B.
+
+- If the DnCNN is below the noisy frame in the dark bins and above it in the bright bins, the
+  hypothesis holds, and the next question is which of the two errors it is (a per-bin mean error
+  separates a brightness bias from lost texture).
+- If it is worse in every bin, or the crossover is somewhere unexpected, the hypothesis is wrong
+  and the explanation lies elsewhere.
+
+Like check 2 above, this needs no training, only the outputs Part B already produces.
 
 ## How AI was used
 

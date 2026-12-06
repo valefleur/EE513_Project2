@@ -47,7 +47,8 @@ report draft exists.
    committed sample. **Your turn:** `uv run python project2.py --data full --part-b --n2n`
    (loads the supervised model, trains only N2N, the same 3000 steps), then commit
    `models/dncnn_n2n.pt`. After that every Part B run scores it automatically. ✅ Done: N2N ahead
-   at every ISO; follow-up checks written up in the README as future work.
+   at every ISO; follow-up checks written up in the README as future work. ✅ Retrained after the
+   Fourier-alignment fix (R17, Dec 5): +0.68 to +0.90 dB, now growing with ISO.
 5. 🟡 **Part C**: written, tested, and run on the committed frame with a stand-in detector (my
    sandbox can't download the weights). **Your turn:**
    `uv run python project2.py --data full --part-c > misc/project2_full_data_part-c_output.txt`
@@ -58,8 +59,11 @@ report draft exists.
    instead of cropping them (every scene printed "orientation match only -inf"). The detector
    numbers (agreement, detections, labels found, stage effects) must be redone after the fix;
    see the Part C table. ✅ Fixed in code (Dec 4); rerun `--data full --part-c` (stale cached
-   scenes recompute on their own).
-6. ⬜ Report (3–5 pp), statement (1 p), README, video, PDF.
+   scenes recompute on their own). ✅ Rerun Dec 5 on 19 scenes (a scene is reused from the cache
+   only if its alignment method and detection count match, so every cached scene was aligned by
+   `find_alignment`); numbers in the Part C rows.
+6. 🟡 Report (3–5 pp), statement (1 p), README, video, PDF. README drafted (Dec 6): results
+   tables and figure captions from the Dec 5 full run.
 
 ---
 
@@ -117,12 +121,12 @@ To pass on (course evaluation or office hours), in your words:
 | ✅     | [req] | `results2.json` writer validated against `misc/results2.template.json`; `[value, uncertainty]` pairs, `null` if not measured                                                                                           | P1 `my_library/results.py`, ported; `tests/test_results.py`                                                                                                     |
 | ✅     | [req] | Persist calibration once so P2 never recomputes it                                                                                                                                                                     | `calibration/`: `p1_white_balance_gains.csv` (from HW4 05a), plus dark frames, defects, shading and PTC after `--calibrate`; CCMs in `misc/color_matrices.json` |
 | ✅     | [req] | Committed sample data, and the one command runs on it: `--data sample` (default) reads `sample_data/` and writes to `output/project2/sample/`; `--data full` writes `results2.json`. Every part prints its data source | `my_library/sample_data.py`, `make_sample_data.py`; `sample_data/` = 16-frame crop + `APC_0689` DNG/JPG, 21.3 MB                                                |
-| 🟡     | [req] | README capture-set description: camera, lens, ISO, shutter, frame counts, subject                                                                                                                                      | Table generated (`output/project2/capture_inventory.md`, also `.csv`); fill in "What it shows" and paste it under README "The capture set"                      |
+| 🟡     | [req] | README capture-set description: camera, lens, ISO, shutter, frame counts, subject. Table and procedure in the README (Dec 6); still to fill: the ✏️ cells (dates, shutters, flat-field target, drifting burst), from `make_sample_data.py --tables-only`                                                                                                                                      | Table generated (`output/project2/capture_inventory.md`, also `.csv`); fill in "What it shows" and paste it under README "The capture set"                      |
 | ✅     | [opt] | Printed paths are relative (no home directory in committed logs); tables stored with pandas as CSV                                                                                                                     | `report.rel`; Part 0 writes `part0_scores.csv`, `part0_frame_shifts.csv`; `tests/test_sample_data.py`                                                           |
-| ⬜     | [req] | Commit the figures (`output/` is ignored and lives on Google Drive) and the ONNX model if < 50 MB                                                                                                                      | Copy the report's figures into a committed `figures/` folder                                                                                                    |
+| 🟡     | [req] | Commit the figures (`output/` is ignored and lives on Google Drive) and the ONNX model if < 50 MB. ONNX model ✅ (172 KB). 9 figures shown in the README as GitHub attachments with captions (Dec 6); `Figures/` holds no tracked file yet. Prof. McNames' notes ask for the figures in the repo: copy the PNGs into `Figures/` and point the README at them, or confirm attachments are enough                                                                                                                      | Copy the report's figures into a committed `figures/` folder                                                                                                    |
 | ✅ | [req] | Repository under 100 MB at submission | `.git` 23 MB on Dec 3 (`du -sh .git`); check again at submission |
 | ✅ | [req] | LaTeX tables to `.txt` under `output/project2/<part>/` | `my_library/latex_formatter.py`; every part writes its `part*_*.txt` tables |
-| ⬜     | [req] | README: problem, method, results table, one-command reproduction (`uv sync --group learning`, `uv run python project2.py`)                                                                                             | P1 README structure                                                                                                                                             |
+| ✅     | [req] | README: problem, method, results table, one-command reproduction (`uv sync --group learning`, `uv run python project2.py`)                                                                                             | Done Dec 5–6: overview, How AI was used, Markdown results tables, figure captions, next steps. P1 README structure                                                                                                                                             |
 | ✅     | [req] | Commit history over four weeks                                                                                                                                                                                         | HW5–HW7 branches already show it                                                                                                                                |
 | ✅     | [opt] | [[Scene-sampling uncertainty]] for single-image metrics: tile standard error, paired difference                                                                                                                        | New `my_library/metrics.py`, tested against analytic results                                                                                                    |
 
@@ -153,7 +157,7 @@ was already fixed by the hot/warm split and is not repeated here.
 | ✅     | [req] | R14 | **Read noise unresolved at most ISOs.** The free fit's intercept b is the variance at zero signal, extrapolated from bins that start well above black; on a lit scene b is ~1% of the darkest bin's variance (a·x = b only 5 DN above black), so b swung negative at ISO 80, 200 and 2000 and read noise came out NaN, including in results2.json. **Fixed, one recipe at every ISO:** dark frames now at all five burst ISOs; b = (rms read noise of the four channels / span)² from the dark frames at the burst's own ISO (no nearest-ISO substitute), and only a is fitted, through (0, b) (`b_fixed`). Read noise in e⁻ = read [DN] / K with both errors. The read noise now has an SE from the frame-to-frame spread of each frame's share of the temporal variance. Cross-check printed by `--calibrate`: ISO 200 dark frames vs. the photon-transfer intercept √c (2.26 DN). Sample: K 2.47 → 2.29 DN/e⁻ (a free negative b had steepened the slope). **Your turn:** `--data full --calibrate --noise-iso --part-a --part-b --retrain`                                                                                                                                                                                                                                                                                          | `noise_iso` diagnostics (block means) still fit b freely: they test the slope, not the floor                                                                                                                                                                | `calibration.read_noise_floor`; `burst.noise_model_from_burst(b_fixed=)`; `project2.noise_fit`                                         |
 | ✅ | [opt] | R15 | **Noise2Noise in the stabilized domain: the docstring's bias claim was wrong.** The transform f is concave, so a noisy target's stabilized mean sits below f(clean) (Jensen). To second order the network's target is offset by −(ρa/4)(ax + c)^(−1/2) in stabilized units, which the inverse turns into **−ρa/4 in linear units at every signal level** (ρ ≤ 1: target noise variance over a raw frame's). It does not shrink with counts, and the 3a²/8 term plays no part. It is small because a is small: at most 1.6 × 10⁻⁴ of full scale (0.6 DN) at ISO 2000, 0.15 DN at ISO 64. **Fixed:** docstring rewritten with the derivation; `lrn.n2n_target_bias`; test against simulation. No code path changes, no numbers move | Report: one sentence, negligible next to the scores' uncertainty | `learned.n2n_pairs`, `n2n_target_bias`, `tests/test_learned.py` |
 | ✅ | [opt] | R16 | **Part C mean confidence: estimator and reading.** The point estimate was pooled over detections while its standard error came from per-scene means, so the two described different estimators (busy scenes weighed more in the mean than the SE assumed). And only detections above 0.5 are averaged, a conditional mean: a version that finds only easy objects scores high, which is why raw minimal led the table (0.868 on 55 detections) without serving the detector better. **Fixed:** mean of per-scene means with its SE over scenes (scenes without detections drop out, count recorded as `confidence_scenes`); console and LaTeX caption say it is conditional and does not rank the versions | **Your turn:** rerun Part C (`--recompute` not needed: the summary is recomputed from the cached detections) | `detector.confidence_mean_se`, `project2.detector_summary` |
-| 🟡 | [req] | R17 | **A bilinear-resampled truth favors smooth outputs; Noise2Noise learns that blur.** Bilinear shifts blur the scene, not only the noise. The Part B truth is the mean of bilinear-aligned frames, then bilinear-shifted onto frame k; the N2N target goes through the same two steps, so N2N learns to match the truth's blur. Sample burst (ISO 2000, frames 1–4), raw PSNR, truth rebuilt with an exact Fourier shift (reflect-padded): N2N − DnCNN +0.59 → **−1.07 dB**; DnCNN − NLM +0.11 → **−1.05 dB**. The Fourier truth is the right one: the noisy frame scores 41.73 dB against it and the noise model predicts 41.83; against the bilinear truth it scores 40.76 (1 dB of scene-blur error). High-pass energy relative to the Fourier truth: bilinear truth 0.84, N2N 0.71, DnCNN 0.89. Fits the full data: N2N's lead is largest at ISO 64 and 80, where noise is smallest next to scene detail. Also corrects the R1 note that moving the truth "lowers every method's score alike". Part A's truth (mean of bilinear-aligned frames) likely carries the same bias, most visibly in the sharpening cost | Build truths and N2N targets with an all-pass Fourier shift (as `burst.cosite_reference`), rerun Part B and Part A; display-domain shifts will differ from the raw numbers above. **Fixed in code:** `burst.fourier_shift_image` (reflect-padded phase ramp) behind `undo_shift(..., burst.FOURIER)`; `--align fourier` (default) aligns every burst and moves every truth and N2N target with it in Parts 0, A, B and `--noise-iso`; `--align bilinear` reproduces the old construction. Burst-average caches and the N2N model record the method and rebuild / retrain when it differs. 4 more px are cut after alignment (edge ringing). **Sample, display PSNR (ISO 2000):** DnCNN − NLM +1.29 → **+0.50 ± 0.06 dB**; DnCNN raw PSNR now 0.9 dB *below* the noisy frame (it smooths real texture: high-pass energy 0.88–0.90 of the truth's, was read as 1.12 against the blurred truth). Part A: removing sharpening went from +1.10 dB better to **−0.05 ± 0.05 (neutral)**; sharpen-first cost +0.69 → +0.51; truth ceiling 40.70 → 40.05 dB (its noise is no longer smoothed). Part 0 unchanged (reference and test both come from the same mean). The sample N2N trains on the test scene, so it can't judge N2N. **Your turn:** `--data full --part0 --part-a --part-b --n2n` (caches rebuild and N2N retrains on their own; the supervised DnCNN trains on binned single raws and needn't retrain) | `burst.aligned_frames`, `shift_to_frame`; `learned.n2n_pairs`, `burst_pairs` |
+| ✅ | [req] | R17 | **A bilinear-resampled truth favors smooth outputs; Noise2Noise learns that blur.** Bilinear shifts blur the scene, not only the noise. The Part B truth is the mean of bilinear-aligned frames, then bilinear-shifted onto frame k; the N2N target goes through the same two steps, so N2N learns to match the truth's blur. Sample burst (ISO 2000, frames 1–4), raw PSNR, truth rebuilt with an exact Fourier shift (reflect-padded): N2N − DnCNN +0.59 → **−1.07 dB**; DnCNN − NLM +0.11 → **−1.05 dB**. The Fourier truth is the right one: the noisy frame scores 41.73 dB against it and the noise model predicts 41.83; against the bilinear truth it scores 40.76 (1 dB of scene-blur error). High-pass energy relative to the Fourier truth: bilinear truth 0.84, N2N 0.71, DnCNN 0.89. Fits the full data: N2N's lead is largest at ISO 64 and 80, where noise is smallest next to scene detail. Also corrects the R1 note that moving the truth "lowers every method's score alike". Part A's truth (mean of bilinear-aligned frames) likely carries the same bias, most visibly in the sharpening cost | Build truths and N2N targets with an all-pass Fourier shift (as `burst.cosite_reference`), rerun Part B and Part A; display-domain shifts will differ from the raw numbers above. **Fixed in code:** `burst.fourier_shift_image` (reflect-padded phase ramp) behind `undo_shift(..., burst.FOURIER)`; `--align fourier` (default) aligns every burst and moves every truth and N2N target with it in Parts 0, A, B and `--noise-iso`; `--align bilinear` reproduces the old construction. Burst-average caches and the N2N model record the method and rebuild / retrain when it differs. 4 more px are cut after alignment (edge ringing). **Sample, display PSNR (ISO 2000):** DnCNN − NLM +1.29 → **+0.50 ± 0.06 dB**; DnCNN raw PSNR now 0.9 dB *below* the noisy frame (it smooths real texture: high-pass energy 0.88–0.90 of the truth's, was read as 1.12 against the blurred truth). Part A: removing sharpening went from +1.10 dB better to **−0.05 ± 0.05 (neutral)**; sharpen-first cost +0.69 → +0.51; truth ceiling 40.70 → 40.05 dB (its noise is no longer smoothed). Part 0 unchanged (reference and test both come from the same mean). The sample N2N trains on the test scene, so it can't judge N2N. **Your turn:** `--data full --part0 --part-a --part-b --n2n` (caches rebuild and N2N retrains on their own; the supervised DnCNN trains on binned single raws and needn't retrain) **Full rerun (Dec 5):** DnCNN − NLM +0.89 to +1.22 dB (was +1.52 to +1.87); N2N − DnCNN **+0.68 ± 0.04 (ISO 64) to +0.90 ± 0.04 dB (ISO 2000), now growing with ISO** (was +0.71 to +3.00, largest at ISO 64 and 80). Part A: removing sharpening still *raises* PSNR on the full frame (−0.96 ± 0.04 dB cost; the sample's −0.05 was the grass-only crop); sharpen first +0.63 ± 0.03; truth ceiling 37.99 ± 0.23 dB. Part 0: MHC − bilinear −0.08 / +1.03 (co-sited) / +1.32 (box) dB, unchanged | `burst.aligned_frames`, `shift_to_frame`; `learned.n2n_pairs`, `burst_pairs` |
 
 ### Part 0: demosaicing rescored on the averaged burst (Q10)
 
@@ -169,7 +173,7 @@ was already fixed by the hot/warm split and is not repeated here.
 | ⬜     | [opt] | Alignment on the drifting `unstable/` burst: shifts > 1 px, phase-correlation peaks, half-split check                                                                                                                                                                                                         | Same Part 0 code: `--data full --demosaic-burst images/iPhone16/Lightroom/Project2/Still-Life/unstable`                  |
 | ✅ | [req] | Explain why MHC doesn't beat bilinear even against the clean reference (−0.08 ± 0.05 dB). Start with R3 (2×2 reference not co-sited; rescore on a box-downsampled reference), then per-tile MHC − bilinear and the apple, fungus and grass. A candidate for the assignment's "stage whose cost surprises you" **Explained (R3):** the 2×2 reference's R and B are not co-sited; co-siting them flips the full-frame difference to +1.02 ± 0.05 dB. | `metrics.psnr_with_uncertainty(...)["tile_mse"]`; HW5 `dm.find_mhc_worse` (item 18) |
 | ✅     | [opt] | Decide whether to commit a cached burst average for graders (was a TODO in `project2.burst_average`)                                                                                                                                                                                                          | Not committed: Prof. McNames' notes ask for the 512 × 512 sample instead, and `output/` is already on Google Drive (Q14) |
-| ⬜     | [req] | Report paragraph + crop figure (`part0_crop_busiest.png`)                                                                                                                                                                                                                                                     | HW5 `crop_figures.plot_crop_comparison`                                                                                  |
+| 🟡     | [req] | Report paragraph + crop figure (`part0_crop_busiest.png`). README paragraph, table and Figure 1 done (Dec 6); the report itself pending                                                                                                                                                                                                                                                     | HW5 `crop_figures.plot_crop_comparison`                                                                                  |
 
 ### Part A: classical pipeline
 
@@ -185,7 +189,7 @@ was already fixed by the hot/warm split and is not repeated here.
 | ✅     | [req] | [[Color correction matrix]] from P1: mean of the 7 cloudy per-chart matrices (XYZ, D50), then Bradford to D65 and XYZ → linear sRGB, folded into one 3×3                                                                                                                                                                                                                                                         | `calibration.color_matrix`, `camera_to_srgb` (tested against colour-science)                        |
 | ✅     | [req] | [[Tone curve]]: one exposure scale (99.5th-percentile luminance → 0.9), then sRGB                                                                                                                                                                                                                                                                                                                                | `isp.exposure_for`, `isp.tone_curve` (`psu.linear_to_srgb`)                                         |
 | ✅     | [req] | [[Unsharp masking]] on the display image (σ 1 px, amount 0.6 as in `psu.preference_tune`)                                                                                                                                                                                                                                                                                                                        | `isp.unsharp`                                                                                       |
-| ✅     | [req] | Ablation table on the full frame: your three changes + skip black level, bilinear, and each stage removed; cost ± paired uncertainty and a clean-input column (rerun after this patch: defects are now per ISO). Clean column wrong for orders with denoising (R2); truth residual noise still to report (R4)                                                                                                    | `project2.run_part_a`; `partA_ablation.csv/.txt`, `partA_ablation_crops.png`                        |
+| ✅     | [req] | Ablation table on the full frame: your three changes + skip black level, bilinear, and each stage removed; cost ± paired uncertainty and a clean-input column (rerun after this patch: defects are now per ISO). Clean column fixed (R2) and truth residual noise reported (R4); full rerun Dec 5 (Talking points)                                                                                                    | `project2.run_part_a`; `partA_ablation.csv/.txt`, `partA_ablation_crops.png`                        |
 | ✅     | [req] | Tests: stage idempotence (defect correction), defect map on synthetic hot pixels, constant image through both demosaicers, analytic display value of a gray, analytic pedestal when black level comes late                                                                                                                                                                                                       | `tests/test_isp.py`, `tests/test_calibration.py`                                                    |
 | ✅ | [req] | Photon transfer curve with the current Lightroom profile, from the flat-field pairs (16 pairs, ISO 200 after removing the unpaired file): K = 0.7897 ± 0.0032 DN/e⁻, read noise 2.87 ± 0.02 e⁻ (P1 at ISO 64: 0.2532 DN/e⁻, 7.24 e⁻) | `calibration.photon_transfer` → P1 `noise_measurement.measure_ptc` |
 | ⬜     | [opt] | If NLM's strength is to be tuned on real data, tune it on a different burst (e.g. `set2_ISO1000`), never on the scored one                                                                                                                                                                                                                                                                                       | `--demosaic-burst`; `isp.NLM_H`                                                                     |
@@ -196,37 +200,38 @@ was already fixed by the hot/warm split and is not repeated here.
 
 | Status | Label | Task                                                                                                                                                                                                                                                                                                                                                                                          | Reuse                                                                                    |
 | :----- | :---- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| ✅     | [req] | Small [[DnCNN]]: the HW7 `SmallDnCNN` (6 × 3×3 convs, 32 maps, residual), widened to 4 input/output channels (the R, G1, G2, B planes together, like the NLM); 21,860 parameters                                                                                                                                                                                                              | `denoiser.SmallDnCNN(c_io=4)` (HW7 default unchanged, tested)                            |
+| ✅     | [req] | Small [[DnCNN]]: the HW7 `SmallDnCNN` (6 × 3×3 convs, 32 maps, residual), widened to 4 input/output channels (the R, G1, G2, B planes together, like the NLM); 39,332 parameters (was written as 21,860; `results2.json` has the count)                                                                                                                                                                                                              | `denoiser.SmallDnCNN(c_io=4)` (HW7 default unchanged, tested)                            |
 | ✅     | [req] | Training loop: HW7's Adam/MSE loop with a new `sampler` hook that draws fresh synthetic noise for every batch                                                                                                                                                                                                                                                                                 | `denoiser.train_denoiser(sampler=...)`, `learned.train`                                  |
-| ✅ | [req] | Noise model per burst ISO, var = a·x + b, from frame 0 (brightness-matched, never resampled) against the mean of the other frames (no spatial assumption). ISO 2000 (sample): b fixed from the dark frames at the same ISO, a fitted (R14): K = 2.29 ± 0.04 DN/e⁻, read noise 3.62 DN = 1.58 ± 0.03 e⁻ (free fit: 2.47 with b < 0). Full-data per-ISO values in R1 are from older fits: rerun | `burst.noise_model_from_burst`; run Part A with `--demosaic-burst` on the other ISO sets |
-| ✅ | [req] | Synthetic pairs: clean = the 19 detector-folder raw frames at ISO ≤ 200 (never the still life), black level and defects removed, binned 2 × 2 within each plane (their own noise ÷ 4); noise = a·Poisson(x/a) + N(0, b) per patch at ISO 200, 1000, 2000 using each burst's fitted (a, b); 3000 steps × 16 = 48,000 pairs. Code done; full run pending | `learned.make_sampler`, `clean_planes_from_raw`, `project2.clean_training_images` |
-| ✅ | [req] | Evaluate on **real** held-out pairs: frames 0–3 of every burst, each against the aligned mean of the burst's other frames (brightness-matched); raw PSNR, display PSNR, SSIM, [[LPIPS]] (per tile) for noisy / NLM / DnCNN at each ISO, DnCNN − NLM paired. Sample: **+0.79 ± 0.10 dB** at ISO 2000. Full run pending (LPIPS weights download on your machine) | `project2.run_part_b`, `partB_summary.csv`, `partB_denoise.txt` |
+| ✅ | [req] | Noise model per burst ISO, var = a·x + b, from frame 0 (brightness-matched, never resampled) against the mean of the other frames (no spatial assumption). ISO 2000 (sample): b fixed from the dark frames at the same ISO, a fitted (R14): K = 2.29 ± 0.04 DN/e⁻, read noise 3.62 DN = 1.58 ± 0.03 e⁻ (free fit: 2.47 with b < 0). **Full (Dec 5):** K = 0.634, 0.673, 1.088, 2.093, 2.341 DN/e⁻ at ISO 64, 80, 200, 1000, 2000; read noise 2.91, 2.88, 2.24, 1.72, 1.55 e⁻ | `burst.noise_model_from_burst`; run Part A with `--demosaic-burst` on the other ISO sets |
+| ✅ | [req] | Synthetic pairs: clean = the 19 detector-folder raw frames at ISO ≤ 200 (never the still life), black level and defects removed, binned 2 × 2 within each plane (their own noise ÷ 4); noise = a·Poisson(x/a) + N(0, b) per patch at ISO 200, 1000, 2000 using each burst's fitted (a, b); 3000 steps × 16 = 48,000 pairs. Trained on the full data | `learned.make_sampler`, `clean_planes_from_raw`, `project2.clean_training_images` |
+| ✅ | [req] | Evaluate on **real** held-out pairs: frames 0–3 of every burst, each against the aligned mean of the burst's other frames (brightness-matched); raw PSNR, display PSNR, SSIM, [[LPIPS]] (per tile) for noisy / NLM / DnCNN at each ISO, DnCNN − NLM paired. Sample: **+0.79 ± 0.10 dB** at ISO 2000. **Full (Dec 5):** DnCNN − NLM +1.22, +1.11, +0.97, +0.94, +0.89 dB at ISO 64 → 2000 (± 0.04–0.06); better SSIM and LPIPS at every ISO. In raw PSNR the DnCNN sits 0.3–0.5 dB *below* the noisy frame at ISO 200 and above, while N2N gains 0.6–0.9 dB over it (untested; check written up in the README's "What I would do next" and the ⏸ row below) | `project2.run_part_b`, `partB_summary.csv`, `partB_denoise.txt` |
 | ✅     | [req] | Residual noise of the reference: even/odd half split of the frames other than the scored one, in DN; reported as [std, the absolute difference between the std and MAD estimates]                                                                                                                                                                                                             | `learned.reference_residual_noise` → `denoise_reference_residual_noise_dn`               |
-| ✅ | [req] | Failure crops: where the DnCNN loses most and wins most against NLM, with an automatic verdict from the high-pass energy and the correlation with the truth's detail (fabricated / erased / faithful). Sample: faithful in both. Full run pending | `learned.detail_verdict`, `worst_window`; `partB_crop_dncnn_loses.png`, `_wins.png` |
-| ✅ | [req] | Diagnose any loss to NLM honestly: there is none. The DnCNN beats NLM at every ISO (+1.52 to +1.87 dB, including ISO 64 and 80 outside its training range). The white-vs-correlated-noise question is answered instead by Noise2Noise beating the DnCNN (README "What I would do next") | After the full run |
+| ✅ | [req] | Failure crops: where the DnCNN loses most and wins most against NLM, with an automatic verdict from the high-pass energy and the correlation with the truth's detail (fabricated / erased / faithful). Sample: faithful in both. **Full:** faithful in all 20 scored frames; loses crop 0.88 of the truth's high-pass energy (correlation 0.92), wins crop 0.87 (0.88) | `learned.detail_verdict`, `worst_window`; `partB_crop_dncnn_loses.png`, `_wins.png` |
+| ✅ | [req] | Diagnose any loss to NLM honestly: there is none. The DnCNN beats NLM at every ISO (+0.89 to +1.22 dB after the R17 rerun, largest at ISO 64 and 80 outside its training range). The white-vs-correlated-noise question is answered instead by Noise2Noise beating the DnCNN (README "What I would do next") | After the full run |
 | ⏸ | [opt] | If the DnCNN underperforms on real data: synthesize correlated noise matching the measured neighbor correlation (R1) and retrain Future work in the README. | `noise_iso.noise_whiteness` gives ρ |
+| ⏸ | [opt] | **Raw-PSNR unknown: error by brightness bin.** At ISO 200, 1000, 2000 the supervised DnCNN scores 0.27, 0.49, 0.45 dB *below* the noisy frame in raw PSNR but ~1.2 dB above it in display PSNR; N2N is above on both. Hypothesis: it wins in the shadows (which the tone curve stretches) and adds a small error in the bright regions, which dominate linear MSE because shot noise grows with signal. Check: 8–10 bins by truth brightness, MSE (and mean error, to separate bias from lost texture) per bin for noisy / NLM / DnCNN / N2N, Part B's frame-and-tile uncertainty. Written up as future work in the README (\"What I would do next\"); not implemented (Dec 6 decision) | Part B's saved outputs; `project2.summarize_pairs`; no training |
 
 ### Part C: deployment and the detector
 
 | Status | Label | Task                                                                                                                                                                                                                                                                                                          | Reuse                                                                                                                               |
 | :----- | :---- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------- |
 | ✅     | [req] | [[ONNX]] export with free H, W; matches PyTorch                                                                                                                                                                                                                                                               | `onnx_export.export_denoiser`, `compare_with_pytorch`, `tests/test_onnx_export.py`                                                  |
-| ✅ | [req] | Learned-stage latency at a stated size: the Part B DnCNN exported to ONNX (4 planes in, free H and W), timed on one full frame's planes (2015 × 1511 per plane = a 4030 × 3022 frame), mean ± sd, first run discarded. Sample (2-core Xeon): 2.5 s **Full (Apple M1, 8 cores):** onnxruntime CPU 1145 ± 154 ms. | `ox.export_denoiser` (HW7, now C channels), `time_session`; `project2.learned_stage_latency`; `partC_learned_latency.csv` |
-| ✅ | [req] | GPU latency on your Mac: the same network in PyTorch on MPS, synchronized (`ox.time_torch`); onnxruntime has no Apple-GPU provider, so its CoreML provider is also timed when available **Full:** PyTorch MPS 192 ± 5 ms; onnxruntime CoreML 547 ± 155 ms. | `ox.time_torch`, `gpu_name` |
-| ✅ | [req] | End-to-end time per stage on every detector scene (full 12 MP frames), mean ± sd over frames; slowest stage and its share. Sample: 8.6 s, denoise 50% (CPU DnCNN), demosaic 32%. Gap vs. phone: talking point **Full:** 2.77 ± 0.22 s per 12 MP frame; demosaic is the slowest stage. | `project2.detector_versions`, `partC_scenes.csv` |
-| ⬜ | [req] | Pretrained detector (Faster R-CNN ResNet-50 FPN v2, COCO) at 0.5 on phone JPEG, my ISP and raw minimal, all oriented to the JPEG and shrunk to 1344 px; detections, mean confidence (se by scene), agreement with the phone (2 × matches / both counts; same class, IoU > 0.5) and hand-labeled classes found ⚠️ **Redo after the crop fix** (row below): current numbers come from squashed images. | `my_library/detector.py`, `project2.run_part_c`; `partC_detector.txt`, `partC_detections.png` (+ `_2.png`, `_3.png`, …: every scene, 3 per page, phone / mine / raw minimal, every box) |
+| ✅ | [req] | Learned-stage latency at a stated size: the Part B DnCNN exported to ONNX (4 planes in, free H and W), timed on one full frame's planes (2015 × 1511 per plane = a 4030 × 3022 frame), mean ± sd, first run discarded. Sample (2-core Xeon): 2.5 s **Full (Apple M1, 8 cores):** onnxruntime CPU 1145 ± 154 ms; **latest run (README):** 1117 ± 27 ms. | `ox.export_denoiser` (HW7, now C channels), `time_session`; `project2.learned_stage_latency`; `partC_learned_latency.csv` |
+| ✅ | [req] | GPU latency on your Mac: the same network in PyTorch on MPS, synchronized (`ox.time_torch`); onnxruntime has no Apple-GPU provider, so its CoreML provider is also timed when available **Full:** PyTorch MPS 192 ± 5 ms; onnxruntime CoreML 547 ± 155 ms; **latest run (README):** MPS 191 ± 3, CoreML 351 ± 5 ms. | `ox.time_torch`, `gpu_name` |
+| ✅ | [req] | End-to-end time per stage on every detector scene (full 12 MP frames), mean ± sd over frames; slowest stage and its share. Sample: 8.6 s, denoise 50% (CPU DnCNN), demosaic 32%. Gap vs. phone: talking point **Full:** 2.71 ± 0.22 s per 12 MP frame (19 scenes); demosaic 49%, tone curve 24%, DnCNN on MPS 13%. | `project2.detector_versions`, `partC_scenes.csv` |
+| ✅ | [req] | Pretrained detector (Faster R-CNN ResNet-50 FPN v2, COCO) at 0.5 on phone JPEG, my ISP and raw minimal, all oriented to the JPEG and shrunk to 1344 px; detections, mean confidence (se by scene), agreement with the phone (2 × matches / both counts; same class, IoU > 0.5) and hand-labeled classes found ~~⚠️ Redo after the crop fix~~ **Full, 19 scenes (Dec 5, after the crop fix):** detections phone / mine / raw minimal 99 / 79 / 46; agreement with the phone 0.723 ± 0.058 (mine), 0.468 ± 0.087 (raw minimal); labels found 0.76 / 0.74 / 0.52 | `my_library/detector.py`, `project2.run_part_c`; `partC_detector.txt`, `partC_detections.png` (+ `_2.png`, `_3.png`, …: every scene, 3 per page, phone / mine / raw minimal, every box) |
 | ✅ | [req] | Detector scene table: which scenes, lighting (sets the WB), COCO objects, what makes each hard. 20 scenes marked `use = y`. | `make_sample_data.py --tables-only` writes `misc/detector_scenes.csv` pre-filled from the files; hand columns survive re-runs (Q15) |
 | ⬜     | [opt] | Check the street lighting type on the block of `APC_0872` (halogen headlights in frame; which P1 round is closest?)                                                                                                                                                                                           | Your note in `misc/detector_scenes.csv`                                                                                             |
 | ✅ | [opt] | Ask your SIL what lighting is in her living room and kitchen (probably LED and fluorescent); relabel `APC_0885` and any other scenes shot there. ANSWER: SIL said they were LED. `APC_0885` is labeled `led`. | Your note in `misc/detector_scenes.csv` |
-| 🟡 | [req] | **Fix the JPEG crop matching (bug found Dec 3).** The phone JPEGs are 16:9 center crops (full width) of the 4:3 raw frame. `find_rotation` rejects every turn on aspect ratio, returns k = 0 with correlation −inf, and `to_reference_frame` squashes my 4:3 versions into 16:9. Checked on `APC_0689`: the JPEG matches the center 16:9 band of my output at correlation 0.99, offset 126 px of 1008. Fix: for each turn, find the JPEG's crop in my image (template matching), crop instead of resizing, then rerun Part C (`--recompute`) **Fixed in code (Dec 4):** `det.find_alignment` searches turn, width ratio and offset (coarse, then to the pixel at full size) and `to_reference_frame` crops; on `APC_0689` it finds the centered crop (y0 = 126, correlation 0.986). Older cached scenes are recomputed automatically (the alignment method is recorded per scene). **Your turn:** rerun `--data full --part-c` | `det.find_alignment`, `to_reference_frame`, `resized_turn` |
-| ⬜ | [req] | Which display stages help / are neutral / hurt: my ISP minus my ISP without sharpening, the tone curve, the color matrix or denoising, paired over scenes, against both references (> 2 se = helps / hurts) ⚠️ Redo after the crop fix. | `project2.detector_summary`, `partC_stage_effects.csv` |
+| ✅ | [req] | **Fix the JPEG crop matching (bug found Dec 3).** The phone JPEGs are 16:9 center crops (full width) of the 4:3 raw frame. `find_rotation` rejects every turn on aspect ratio, returns k = 0 with correlation −inf, and `to_reference_frame` squashes my 4:3 versions into 16:9. Checked on `APC_0689`: the JPEG matches the center 16:9 band of my output at correlation 0.99, offset 126 px of 1008. Fix: for each turn, find the JPEG's crop in my image (template matching), crop instead of resizing, then rerun Part C (`--recompute`) **Fixed in code (Dec 4):** `det.find_alignment` searches turn, width ratio and offset (coarse, then to the pixel at full size) and `to_reference_frame` crops; on `APC_0689` it finds the centered crop (y0 = 126, correlation 0.986). Older cached scenes are recomputed automatically (the alignment method is recorded per scene). ✅ Rerun Dec 5 | `det.find_alignment`, `to_reference_frame`, `resized_turn` |
+| ✅ | [req] | Which display stages help / are neutral / hurt: my ISP minus my ISP without sharpening, the tone curve, the color matrix or denoising, paired over scenes, against both references (> 2 se = helps / hurts) **Full (Dec 5): all four neutral** (agreement with − without: sharpening −0.003 ± 0.006, tone curve +0.055 ± 0.060, color matrix −0.049 ± 0.044, denoising +0.039 ± 0.038) | `project2.detector_summary`, `partC_stage_effects.csv` |
 | ⬜     | [opt] | Gradio front end for the demo                                                                                                                                                                                                                                                                                 | `gradio` is in the learning group                                                                                                   |
 
 ### Ambition (pick one; see Q9 answer)
 
 | Status | Label | Task                                                                                                                                                                                                                                                      | Reuse                                                                          |
 | :----- | :---- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
-| ✅     | [amb] | [[Noise2Noise]] from two **real** burst frames vs. supervised: full data, windows disjoint from the test crop; N2N ahead at every ISO (+0.71 to +3.00 dB) ⚠️ against a bilinear-blurred truth, which N2N's target shares: superseded by the R17 rerun (Fourier alignment); report those numbers instead. Two follow-up checks written up as future work in the README ("What I would do next"), not run | `learned.n2n_pairs`, `pair_gains`; `project2.train_n2n`; `models/dncnn_n2n.pt` |
+| ✅     | [amb] | [[Noise2Noise]] from two **real** burst frames vs. supervised: full data, windows disjoint from the test crop; N2N ahead at every ISO: **+0.68 ± 0.04 dB (ISO 64) to +0.90 ± 0.04 dB (ISO 2000)** after the R17 Fourier-alignment rerun (Dec 5); the first run's +0.71 to +3.00 dB was against a bilinear-blurred truth that N2N's target shared. LPIPS ties the DnCNN at ISO 64 and 80. Two follow-up checks written up as future work in the README ("What I would do next"), not run | `learned.n2n_pairs`, `pair_gains`; `project2.train_n2n`; `models/dncnn_n2n.pt` |
 | ⬜     | [amb] | [[INT8 quantization]] of the ONNX model: ΔPSNR and Δlatency                                                                                                                                                                                               | `onnxruntime.quantization.quantize_static`                                     |
 | ⬜     | [amb] | [[Joint demosaic and denoise]] network vs. separate stages                                                                                                                                                                                                | `SmallDnCNN` with 4-ch packed Bayer in, 3-ch out                               |
 | ⬜     | [amb] | [[Ultra-wide camera]] through the same pipeline                                                                                                                                                                                                           | P1 ultra-wide geometry run                                                     |
@@ -238,9 +243,9 @@ was already fixed by the hot/warm split and is not repeated here.
 
 | Status | Item                                                                                                                                                                         |
 | :----- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ⬜     | Public GitHub repo: README, results table, one-command reproduction, tests, history                                                                                          |
-| ✅ | `results2.json` following `misc/results2.template.json`: 60 of 60 entries, valid. Part C's detector entries will change after the crop fix |
-| 🟡 | `sample_data/` ✅, ONNX model ✅, repository < 100 MB ✅; still to do: README capture description, committed figures (Prof. McNames' data notes) |
+| 🟡     | Public GitHub repo: README, results table, one-command reproduction, tests, history. All in place on `feature/project2`; left: merge, make the repo public, ✏️ cells                                                                                          |
+| ✅ | `results2.json` following `misc/results2.template.json`: 60 of 60 entries, valid. Part C's detector entries refreshed by the Dec 5 rerun after the crop fix |
+| 🟡 | `sample_data/` ✅, ONNX model ✅, repository < 100 MB ✅; README capture description drafted (✏️ cells left); still to do: committed figures (Prof. McNames' data notes) |
 | ⬜     | Report, 3–5 pp: ablation table, classical vs. learned, latency, detector results, ≥ 3 crops; every number states its reference and uncertainty                               |
 | 🟡     | Decisions-and-verification statement, 1 p: decided/rejected, AI tools and uses, how checked, still unsure. Draft from the "Decisions and verification" section               |
 | ⬜     | Demo video, 2–4 min: pipeline running on a raw file, before/after of one stage, one thing not in the report                                                                  |
@@ -752,20 +757,26 @@ whenever a choice is made or a check is run.
 
 - How much of N2N's lead is the noise model and how much is scene match (N2N trained on the
   test scene's texture). The README's "What I would do next" gives the two checks that would
-  tell; not run, by choice.
+  tell; not run, by choice. Since the Fourier rerun the lead grows with ISO (+0.68 → +0.90 dB),
+  which leans toward the noise model; the bilinear run had shown the opposite.
+- Why the supervised DnCNN scores 0.3–0.5 dB *below* the noisy frame in raw PSNR at ISO 200 and
+  above while winning by ~1 dB in display PSNR. One reading: it wins in the shadows (which the
+  tone curve stretches) and adds a small error in the bright regions. Error by brightness bin
+  would tell; written up as a README next step, not run (Part B ⏸ row).
 
-- Why MHC only ties bilinear on the full frame with a clean reference, yet wins by +0.11 dB on
-  the crop. On the crop, co-siting R and B raises MHC's lead to +0.99 dB (R3); whether the full
-  frame flips too needs the `--data full --part0` rerun.
+- ~~Why MHC only ties bilinear on the full frame~~ Answered (R3): co-siting R and B flips the
+  full frame too, −0.08 → +1.03 ± 0.05 dB.
 - Whether `estimate_noise_model` is biased by Lightroom's spatially correlated noise. The ISO 64
   check against P1 will tell (Q4).
 - Why NLM helps so little on the real crop. Is it the scene (grass and needles textured at the
   noise scale, so few similar patches), or something in Lightroom's raw processing? A smoother
   scene (a detector frame) would tell.
 - How much of the neighbor correlation (0.03–0.14) is the sensor and how much scene leftovers
-  in the burst difference. The flat-pair whiteness test (R1) separates them. The diagonal
-  correlation (0.12–0.14 at every ISO) looks like the sensor; this 48 MP quad-Bayer sensor bins
-  to the 12 MP raw, a possible cause.
+  in the burst difference. **Answered by the flat pairs (ISO 200, no scene, no resampling):**
+  horizontal and vertical neighbors +0.001 / +0.002, diagonal +0.101, same color two pixels
+  apart −0.021 / −0.027. The row/column correlation in the bursts was scene leftovers; the
+  diagonal one is real. Still open: what causes it (Lightroom's raw processing, sensor
+  crosstalk, or the 48 MP quad-Bayer sensor binning to the 12 MP raw).
 - Burst-fitted K is good to about ±20%: at ISO 200 the flat-field PTC gives 0.790 and the burst
   fits 0.93–1.04 (scene leftovers), and per-frame K on the sample spreads 2.3–3.5 when the
   truth is moved onto frames shifted by up to 0.1 px. The flat-field value is the anchor.
@@ -781,9 +792,9 @@ whenever a choice is made or a check is run.
   target or light source would look the same as lens falloff. A GainMap in the DNG, if present,
   would settle it (R6).
 - Whether white synthetic noise is good enough for training when the real raw noise is
-  correlated between neighbors (R1). The full Part B run, per ISO, is the test.
-- LPIPS on the sample crop runs on tiles of about 60 px, near the smallest size its AlexNet
-  features handle; the full run's 1024 px crops give ~125 px tiles.
+  correlated between neighbors (R1). Partly answered: good enough to beat NLM by ~1 dB at every
+  ISO, but N2N on real frames beats it by another 0.7–0.9 dB.
+- ~~LPIPS tile size~~ The full run scores LPIPS on tiles of at least 64 px (`lpips_slices`).
 - Whether 6×8 tiles are independent enough for the standard error. Neighboring tiles share edge
   content, so the uncertainty may be slightly low.
 
@@ -793,21 +804,29 @@ whenever a choice is made or a check is run.
 
 - **Noise2Noise (ambition):** a denoiser trained with no clean images at all, only pairs of real
   noisy frames, compared with one trained on synthetic noise from the measured model.
-  - **Full data:** N2N beats the supervised DnCNN at every ISO, +0.71 ± 0.15 dB (ISO 1000) to
-    +3.00 ± 0.18 dB (ISO 80), on windows disjoint from the test crop. (The sample's +1.53 dB
-    trained on the test scene and isn't reportable.)
+  - **Full data (Dec 5, Fourier alignment):** N2N beats the supervised DnCNN at every ISO,
+    +0.68 ± 0.04 dB (ISO 64) rising to +0.90 ± 0.04 dB (ISO 2000), on windows disjoint from the
+    test crop; better SSIM everywhere, LPIPS tied at ISO 64 and 80. (The sample's +1.53 dB
+    trained on the test scene and isn't reportable. The first full run's +0.71 to +3.00 dB was
+    against a bilinear-blurred truth, R17.)
   - **Explanation 1, the noise model:** the real noise is correlated (R1), and the white
     Poisson-Gaussian training noise doesn't contain that; N2N learns an _implicit_ noise model
     from real frames. The lecture's "noise it has never seen" lesson.
-  - **Sign check:** the neighbor correlation is _positive_ (+0.03 to +0.14). Sharpening gives
-    _negative_ neighbor correlation, smoothing positive, so the cause is a smoothing step in
-    Lightroom's raw processing, not sharpening.
+  - **Sign check (corrected Dec 6):** the flat-field pairs, which have no scene and no
+    resampling, show horizontal and vertical neighbors uncorrelated (+0.001, +0.002), diagonal
+    neighbors (G1–G2, R–B) at +0.10, and same-color neighbors two pixels apart slightly
+    _anticorrelated_ (−0.02 to −0.03). The earlier "smoothing, not sharpening" reading came from
+    burst differences, where scene leftovers add positive row/column correlation. The faint
+    same-color anticorrelation is the signature of a mild sharpening; the diagonal term could be
+    processing or sensor crosstalk. Either way the noise is not white.
   - **Explanation 2, scene match:** N2N trained on the same lawn as the test crop; the supervised
-    network on unrelated scenes. The margins fit this too: largest at ISO 64 and 80 (+2.66,
-    +3.00 dB), where noise matters least; smallest at 1000 and 2000. At ISO 1000, N2N's LPIPS is
-    slightly worse (0.042 vs. 0.039) while its PSNR is better.
+    network on unrelated scenes. A scene-match advantage should show most where noise matters
+    least (low ISO). Since the Fourier rerun the margins do the opposite: smallest at ISO 64
+    (+0.68 dB), largest at ISO 2000 (+0.90 dB), which leans toward explanation 1. The bilinear
+    run had shown the scene-match pattern, partly because bilinear shifts smoothed the truths.
   - **What I would do next** (README section of that name): (1) supervised training on the same
-    windows as N2N, to isolate the noise model; (2) neighbor correlation of each method's error.
+    windows as N2N, to isolate the noise model; (2) neighbor correlation of each method's error;
+    (3) error by brightness bin, for the supervised DnCNN's raw-PSNR loss to the noisy frame.
     Written up as future work, not run (Dec 3 decision: move to verification and the write-up).
   - Its training loss sits higher than the supervised one by design: a noisy target's own
     variance can't be learned away.
@@ -817,7 +836,13 @@ whenever a choice is made or a check is run.
   - The whole pipeline takes 8.6 s, denoising 50% and demosaicing 32%. The phone takes a few ms
     on fixed-function ISP hardware: roughly a thousandfold gap, mostly NumPy and Python doing
     per-pixel work one stage at a time, with every stage writing a full 12 MP float image to memory.
-  - Your Mac's MPS numbers replace these.
+  - Your Mac's MPS numbers replace these. **Full (Apple M1):** learned stage 1117 ± 27 ms on the
+    CPU, 191 ± 3 ms on MPS; whole pipeline 2.71 ± 0.22 s per 12 MP frame, demosaicing 49%.
+- **Part C detector (full, 19 scenes, after the crop fix):** my ISP agrees with the phone JPEG at
+  0.72 ± 0.06, raw minimal at 0.47 ± 0.09; detections 99 / 79 / 46. No single display stage
+  (sharpening, tone curve, color matrix, denoising) moves agreement or labels found beyond 2 se:
+  what the detector needs is a properly exposed, white-balanced, demosaiced image, not a pretty
+  one.
 - **Training overlap in Part C (`APC_0836`):** `APC_0836` (ISO 64, shade) was one of the 19
   low-ISO frames the supervised DnCNN trained on, and it shows a different part of the same yard
   as the still life the Noise2Noise network trained on, so in Part C both networks would have been
@@ -828,15 +853,17 @@ whenever a choice is made or a check is run.
   19 scenes moved my ISP's agreement with the phone from 0.710 ± 0.057 to 0.723 ± 0.058 and its
   mean confidence from 0.822 ± 0.025 to 0.837 ± 0.025, small next to the uncertainties, so one
   overlapping scene did not change the conclusions.
-  (Numbers from `misc/results2_with_0836.json` and `misc/results2_without_0836.json`. The 19-scene
-  console log and `results2.json` committed with them are wrong, see failure modes: rerun Part C
-  after the cache fix.)
+  (Numbers from `misc/results2_with_0836.json` and `misc/results2_without_0836.json`. The Dec 5
+  rerun after the cache fix gives the same agreement, 0.723 ± 0.058. Its mean confidence, 0.851 ±
+  0.025, uses the R16 estimator (mean of per-scene means), so it isn't comparable with the 0.822
+  and 0.837 above.)
 - **Part C limitation to state:** `APC_0857` is noted "jpg zoomed". Its JPEG frames the scene
   differently, so box agreement is penalized there regardless of the ISP. The per-scene table
   (`partC_per_scene.csv`) shows it; report it rather than drop it silently.
 
 - **Part 0 (ISO 2000, 20 frames, 2011 × 1507 reference):** against the averaged reference,
-  bilinear 40.46 ± 0.71 dB and MHC 40.38 ± 0.68 dB; MHC − bilinear = −0.08 ± 0.05 dB (paired),
+  bilinear 40.46 ± 0.71 dB and MHC 40.38 ± 0.68 dB (Dec 5 Fourier rerun, 4 more px cut: 39.84 ±
+  0.71 and 39.77 ± 0.69; the differences below are unchanged); MHC − bilinear = −0.08 ± 0.05 dB (paired),
   noise share 1%. Against frame 0 alone: −0.30 ± 0.05 dB, noise share 20–26%. Averaging moved the
   difference 0.22 dB toward MHC, the direction the assignment predicts, but did not flip its sign.
   This is the [[Ground truth]] lesson: a noisy reference penalizes the method that amplifies
@@ -874,6 +901,12 @@ whenever a choice is made or a check is run.
     helps where there are smooth regions with repeated structure.
   - Sharpening removed: −1.40 ± 0.04 dB (it amplifies the frame's leftover noise).
   - Defect correction: +0.01 dB, consistent with almost no visible hot pixels.
+- **Part A on the full frame, Dec 5 rerun (Fourier alignment, per-ISO defects):** baseline
+  26.43 ± 0.19 dB; black level after shading and defects +17.79 ± 0.59, removed +19.66 ± 0.14;
+  lens shading removed +9.81 ± 0.51; WB swapped +3.01 ± 0.13; bilinear +2.51 ± 0.16; NLM removed
+  +1.80 ± 0.16; sharpen first +0.63 ± 0.03; defects +0.00; sharpening removed −0.96 ± 0.04 (still
+  better without it, so it isn't the bilinear-truth artifact of R17). Truth ceiling 37.99 ±
+  0.23 dB, far above every row.
 - **Part B on the committed crop (ISO 2000, 400 demo steps on one clean scene):** DnCNN −
   NLM = **+0.79 ± 0.10 dB** in display PSNR (30.83 vs. 30.04), SSIM 0.939 vs. 0.925; in raw
   PSNR only +0.06 dB. The sRGB tone curve stretches the dark regions, where the denoisers
@@ -890,9 +923,10 @@ whenever a choice is made or a check is run.
 - Ablation: cost of skipping black level vs. the bilinear→MHC gain, in dB, on this camera.
 - Why WB precedes demosaic: MHC's gradient correction mixes channels, so unbalanced channels leak
   color into edges.
-- Lightroom's in-DNG sharpening makes the raw noise spatially correlated, which the synthetic
-  Poisson-Gaussian training noise does not model: a likely reason a learned denoiser underperforms
-  on real frames.
+- Lightroom's raw processing (or the sensor) makes the raw noise spatially correlated (diagonal
+  +0.10, same-color lag-2 −0.02 to −0.03 on flat pairs), which the synthetic Poisson-Gaussian
+  training noise does not model: the likely reason N2N on real frames beats the supervised
+  DnCNN by 0.7–0.9 dB.
 - Phone vs. mine: milliseconds on a dedicated ISP vs. seconds in Python; the dominant stage.
 - NLM strength: h = 1 "did almost nothing" because OpenCV weights a patch by exp(−d²/(h²·C)),
   and two pure-noise 4-channel patches already differ by d ≈ 4.5 noise sd. That gives a weight of
@@ -927,7 +961,8 @@ whenever a choice is made or a check is run.
   lit scene it is 1% of the darkest bin's variance, so a straight-line fit extrapolates it into
   noise and sometimes below zero. Dark frames at every ISO measure it directly; the burst then
   only has to give the slope. One recipe at every ISO, and no NaN in any reported number.
-- Machine vs. person: which display stages ([[Tone curve]], [[Unsharp masking]]) move detector confidence.
+- Machine vs. person: which display stages ([[Tone curve]], [[Unsharp masking]]) move detector
+  confidence. Answered: none beyond its uncertainty (see the Part C detector point).
 
 ---
 
@@ -1026,3 +1061,11 @@ whenever a choice is made or a check is run.
 - Part C detection figures cover every scene: `project2.detection_pages` writes 3 scenes per page
   (page 1 keeps the name `partC_detections.png`, then `_2`, `_3`, …), all boxes drawn (no
   12-box cap), stale pages from an earlier run deleted; a missing image says so. One test.
+- Tracker updated with the Dec 5 full run (Dec 6): R17 closed; Part B, Part C and ambition rows
+  carry the new numbers; N2N's lead now grows with ISO; noise-correlation sign check corrected
+  from the flat pairs; DnCNN parameter count corrected to 39,332; "Still unsure" items answered
+  or narrowed.
+- Raw-PSNR unknown written up as a next step (Dec 6): README "What I would do next" gains a
+  "Where does the supervised network lose in raw PSNR?" subsection (error by brightness bin);
+  Part B ⏸ row, talking point and "Still unsure" point to it. Not implemented. README, results2
+  and capture-description rows brought up to date; figures row flags that `Figures/` is empty.
