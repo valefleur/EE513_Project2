@@ -11,9 +11,9 @@ output: output/project2; results: results2.json
         own rounding there: 2.4e-07)
     engine       device  mean [ms]  sd [ms]  first [ms]  runs
     -----------  ------  ---------  -------  ----------  ----
-    onnxruntime  cpu        1005.1     64.1      1104.0    10
-    onnxruntime  coreml      416.3    160.4      1324.6    10
-    pytorch      mps         186.9      1.4       520.8    10
+    onnxruntime  cpu        1032.2     63.3      1379.9    10
+    onnxruntime  coreml      391.2     88.5      1381.9    10
+    pytorch      mps         188.3      2.5      1094.8    10
     Input: 4 Bayer planes of 2015 x 1511 (a 4030 x 3022 px frame, APC_0689); first run discarded.
         CPU: Apple M1, 8 logical cores, onnxruntime 1.31.1.
 
@@ -60,16 +60,18 @@ output: output/project2; results: results2.json
   ==============================================================================================
     version          detections  mean confidence  agrees w/ phone  labels found
     ---------------  ----------  ---------------  ---------------  ------------
-    phone JPEG               99    0.825 ± 0.024                    0.76 ± 0.09
-    my ISP                   79    0.837 ± 0.025    0.723 ± 0.058   0.74 ± 0.09
-    raw minimal              46    0.850 ± 0.034    0.468 ± 0.087   0.52 ± 0.11
-    no sharpening            76    0.843 ± 0.024    0.727 ± 0.057   0.74 ± 0.09
-    no tone curve            61    0.832 ± 0.032    0.668 ± 0.067   0.72 ± 0.10
-    no color matrix          77    0.833 ± 0.024    0.773 ± 0.052   0.74 ± 0.09
-    no denoising             81    0.822 ± 0.022    0.684 ± 0.062   0.74 ± 0.09
+    phone JPEG               99    0.854 ± 0.024                    0.76 ± 0.09
+    my ISP                   79    0.851 ± 0.025    0.723 ± 0.058   0.74 ± 0.09
+    raw minimal              46    0.843 ± 0.034    0.468 ± 0.087   0.52 ± 0.11
+    no sharpening            76    0.850 ± 0.024    0.727 ± 0.057   0.74 ± 0.09
+    no tone curve            61    0.843 ± 0.032    0.668 ± 0.067   0.72 ± 0.10
+    no color matrix          77    0.871 ± 0.024    0.773 ± 0.052   0.74 ± 0.09
+    no denoising             81    0.826 ± 0.022    0.684 ± 0.062   0.74 ± 0.09
     Threshold 0.5. Agreement with the phone JPEG: 2 x matches / (n_mine + n_phone), a match being
         the same class with IoU > 0.5, mean ± se over scenes. Labels found: share of the scene's
-        hand-labeled COCO classes detected. Mean confidence: over detections, se by scene.
+        hand-labeled COCO classes detected. Mean confidence: mean of per-scene means of the
+        detections above the threshold, se over scenes; a version that finds only easy objects
+        scores high, so it does not rank the versions.
     stage removed    agreement: with - w/o  verdict  labels: with - w/o  verdict
     ---------------  ---------------------  -------  ------------------  -------
     sharpening              -0.003 ± 0.006  neutral         0.00 ± 0.00  neutral
@@ -81,47 +83,7 @@ output: output/project2; results: results2.json
         below 2 scenes).
     LaTeX: output/project2/partC/partC_detector.txt
     tables (CSV): partC_detector_summary.csv, partC_stage_effects.csv, partC_per_scene.csv, partC_detections.csv
-    figure: output/project2/partC/partC_detections.png
+    figures: output/project2/partC/partC_detections.png ... partC_detections_7.png (7 pages, every scene)
 
 Wrote 20 entries to results2.json
-results2.json: 20 of 60 entries complete (33%), 40 still open:
-  camera: not measured yet
-  project1_repository_url: not measured yet
-  demosaic_reference: not measured yet
-  demosaic_reference_frames_averaged: not measured yet
-  n_demosaic_test_images: not measured yet
-  demosaic_psnr_bilinear_db: not measured yet
-  demosaic_psnr_mhc_db: not measured yet
-  demosaic_ssim_bilinear: not measured yet
-  demosaic_ssim_mhc: not measured yet
-  ablation_stage_1_name: not measured yet
-  ablation_stage_1_change: not measured yet
-  ablation_stage_1_psnr_cost_db: not measured yet
-  ablation_stage_2_name: not measured yet
-  ablation_stage_2_change: not measured yet
-  ablation_stage_2_psnr_cost_db: not measured yet
-  ablation_stage_3_name: not measured yet
-  ablation_stage_3_change: not measured yet
-  ablation_stage_3_psnr_cost_db: not measured yet
-  denoise_reference: not measured yet
-  denoise_ground_truth_frames_averaged: not measured yet
-  denoise_reference_residual_noise_dn: not measured yet
-  denoise_test_iso: not measured yet
-  n_denoise_test_pairs: not measured yet
-  denoise_psnr_noisy_db: not measured yet
-  denoise_classical_method: not measured yet
-  denoise_psnr_classical_db: not measured yet
-  denoise_ssim_classical: not measured yet
-  denoise_psnr_learned_db: not measured yet
-  denoise_ssim_learned: not measured yet
-  perceptual_metric_name: not measured yet
-  perceptual_classical: not measured yet
-  perceptual_learned: not measured yet
-  learned_model_architecture: not measured yet
-  learned_model_parameters: not measured yet
-  training_pairs_source: not measured yet
-  n_training_pairs: not measured yet
-  training_noise_levels_iso: not measured yet
-  training_loss: not measured yet
-  conversion_gain_used_dn_per_e: not measured yet
-  read_noise_used_e: not measured yet
+results2.json: 60 of 60 entries complete (100%), 0 still open:

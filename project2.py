@@ -1744,6 +1744,28 @@ def run_part_c(args):
     return entries
 
 
+DETECTION_FIGURE_VERSIONS = ("phone JPEG", "my ISP", "raw minimal")
+DETECTION_PAGE_SCENES = len(DETECTION_FIGURE_VERSIONS)     # scenes (rows) per detection figure page
+
+
+def detection_pages(out_dir, dets, stems, per_page=DETECTION_PAGE_SCENES, versions=DETECTION_FIGURE_VERSIONS):
+    """Every scene's images with every detection, for the three ISPs, `per_page` scenes per figure.
+
+    Page 1 keeps the name partC_detections.png; later pages are partC_detections_2.png, _3.png, ...
+    Pages left over from an earlier run with more scenes are deleted, so the folder never shows a
+    stale page. Returns the list of paths written (empty if there are no scenes).
+    """
+    stems = list(stems)
+    pages = [stems[i:i + per_page] for i in range(0, len(stems), per_page)]
+    paths = [out_dir / ("partC_detections.png" if k == 0 else f"partC_detections_{k + 1}.png") for k in range(len(pages))]
+    for old in out_dir.glob("partC_detections_*.png"):
+        if old not in paths:
+            old.unlink()
+    for page, path in zip(pages, paths):
+        ifig.detection_figure(out_dir / "images", dets, page, versions, path)
+    return paths
+
+
 def verdict(diff, se):
     """'helps' if with-minus-without is more than 2 se above 0, 'hurts' if more than 2 se below, else 'neutral'."""
     if np.isnan(diff) or np.isnan(se):
@@ -1846,9 +1868,9 @@ def detector_summary(args, info, dets, out_dir, data, denoiser_name):
     print(f"    LaTeX: {report.rel(latex)}")
     print("    tables (CSV): partC_detector_summary.csv, partC_stage_effects.csv, partC_per_scene.csv, "
           "partC_detections.csv")
-    fig = out_dir / "partC_detections.png"
-    ifig.detection_figure(out_dir / "images", dets, stems[:3], ("phone JPEG", "my ISP", "raw minimal"), fig)
-    print(f"    figure: {report.rel(fig)}")
+    figs = detection_pages(out_dir, dets, stems)
+    print(f"    figures: {report.rel(figs[0])}" + (f" ... {figs[-1].name} ({len(figs)} pages, every scene)"
+                                                      if len(figs) > 1 else ""))
 
     s = summ.set_index("version")
     pair = lambda v, m: res.pair(round(float(s.loc[v, m]), 4), round(float(s.loc[v, f"{m}_se"]), 4)) \

@@ -274,3 +274,24 @@ def test_part_c_end_to_end_on_a_synthetic_scene(tmp_path, monkeypatch, capsys):
     assert calls == [1]
     pd.testing.assert_frame_equal(pd.read_csv(out / "partC" / "partC_detector_summary.csv"), first)
     assert len(pd.read_csv(det_csv)) == int(first.detections.sum())
+
+
+def test_detection_pages_cover_every_scene_and_remove_stale_pages(tmp_path):
+    """7 scenes at 3 per page: pages 1 (partC_detections.png), 2 and 3; every scene and version
+    drawn with all its boxes; a page 4 left from an older run is deleted."""
+    import cv2
+    img_dir = tmp_path / "images"
+    img_dir.mkdir()
+    stems = [f"S{k}" for k in range(7)]
+    rows = []
+    for s in stems:
+        for v in project2.DETECTION_FIGURE_VERSIONS:
+            cv2.imwrite(str(img_dir / f"{s}_{v.replace(' ', '_')}.jpg"), np.full((60, 80, 3), 128, np.uint8))
+            rows += [{"scene": s, "version": v, "label": 47, "name": "cup", "score": 0.9 - 0.01 * i,
+                      "x0": 2 + i, "y0": 2, "x1": 20 + i, "y1": 30} for i in range(15)]
+    (tmp_path / "partC_detections_4.png").write_bytes(b"stale")
+    paths = project2.detection_pages(tmp_path, pd.DataFrame(rows), stems)
+    assert [p.name for p in paths] == ["partC_detections.png", "partC_detections_2.png", "partC_detections_3.png"]
+    assert all(p.exists() for p in paths) and not (tmp_path / "partC_detections_4.png").exists()
+    assert project2.detection_pages(tmp_path, pd.DataFrame(rows), []) == []
+
