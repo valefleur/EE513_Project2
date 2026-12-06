@@ -189,7 +189,7 @@ worse still: its own noise makes up a fifth to a quarter of each score, and it r
 paired by tile for the difference. Noise share: the part of each method's error that the
 reference's own noise accounts for.*
 
-<img width="500" alt="part0_crop_busiest" src="https://github.com/user-attachments/assets/8bbf6f8e-0eda-4a68-a38d-4f4f64ee622c" />
+<img width="500" alt="part0_crop_busiest" src="Figures/part0_crop_busiest.png" />
 
 *Figure 1. The most detailed crop of the ISO 2000 still life, magnified: the averaged-burst
 reference, bilinear demosaicing and MHC demosaicing of its re-mosaicked version. Fine, high-contrast
@@ -227,14 +227,14 @@ with noise. Because the truth is the correct pipeline's own output, the demosaic
 white-balance rows are partly scored for differing from it; Part 0 is the unbiased demosaicing
 comparison. The truth's own residual noise caps any row at about 38 dB.*
 
-<img width="500" alt="partA_ablation_crops" src="https://github.com/user-attachments/assets/fc7cb0cb-1b5f-4c5b-b283-5789a462087c" />
+<img width="500" alt="partA_ablation_crops" src="Figures/partA_ablation_crops.png" />
 
 *Figure 2. The same crop of the ISO 2000 still life through the truth, the correct pipeline and
 every ablation in the table above, all at the same exposure, so a change in brightness counts as
 an error. The rows that cost the most (black level, lens shading) are the ones that change the
 picture most visibly; the sharpening rows differ only in their grain.*
 
-<img width="1000" alt="partA_shading_maps" src="https://github.com/user-attachments/assets/749a3276-e9a2-4293-bb3b-1a997a4353b4" />
+<img width="1000" alt="partA_shading_maps" src="Figures/partA_shading_maps.png" />
 
 *Figure 3. Lens shading measured from 8 flat fields at ISO 200, per Bayer channel, each relative to
 its own center (left four), and the color shading R/G and B/G (right two). The lens passes only
@@ -263,7 +263,7 @@ ISO 64 value would predict, and the read noise referred to electrons falls from 
 others, with the read-noise floor fixed from the dark frames. Analog ISO = ISO / 2^BaselineExposure.
 Pure-gain K: Project 1's ISO 64 value (0.2532 DN/e⁻) × ISO / 64.*
 
-<img width="500" alt="noise_iso_K_vs_iso" src="https://github.com/user-attachments/assets/19412e64-8172-4852-a5a2-f78efcca346b" />
+<img width="500" alt="noise_iso_K_vs_iso" src="Figures/noise_iso_K_vs_iso.png" />
 
 *Figure 4. Conversion gain against ISO on log axes: the burst fits per pixel and from block means,
 the camera's own DNG noise profile, and the dashed line pure analog gain would follow. The
@@ -321,20 +321,20 @@ trained at ISO 200, 1000 and 2000.*
 *SSIM (higher is better) and LPIPS (lower is better) on the same pairs; standard errors are 0.001
 to 0.007, in `misc/project2_full_data_output.txt`. By LPIPS, the two networks tie at ISO 64 and 80.*
 
-<img width="500" alt="partB_crop_dncnn_loses" src="https://github.com/user-attachments/assets/620936db-1077-4d80-bee0-ac8f5152e1d7" />
+<img width="500" alt="partB_crop_dncnn_loses" src="Figures/partB_crop_dncnn_loses.png" />
 
 *Figure 5. ISO 2000: the crop where the DnCNN does worst against non-local means. Noisy frame, NLM,
 DnCNN, the truth (mean of the other frames) and the DnCNN's error ×4. Its detail is judged
 faithful by a high-pass test (88% of the truth's fine-scale energy, correlated with it) rather than
 by eye: it loses detail slightly, but invents none.*
 
-<img width="500" alt="partB_crop_dncnn_wins" src="https://github.com/user-attachments/assets/30a320f0-16df-422d-ab6b-ab25770cb487" />
+<img width="500" alt="partB_crop_dncnn_wins" src="Figures/partB_crop_dncnn_wins.png" />
 
 *Figure 6. ISO 2000: the crop where the DnCNN does best against non-local means, laid out as in
 Figure 5. Also judged faithful (87% of the truth's fine-scale energy).*
 
-<img width="500" alt="partB_training_loss" src="https://github.com/user-attachments/assets/d43dad1d-68be-4507-b07c-2feb69b1f18b" />
-<img width="500" alt="partB_n2n_training_loss" src="https://github.com/user-attachments/assets/7143132d-0ba2-49a9-b5a2-9fd4b0f216dd" />
+<img width="500" alt="partB_training_loss" src="Figures/partB_training_loss.png" />
+<img width="500" alt="partB_n2n_training_loss" src="Figures/partB_n2n_training_loss.png" />
 
 *Figures 7 and 8. Training loss of the supervised DnCNN (left) and of the Noise2Noise copy (right),
 3000 steps each, with the input's own noise variance (doing nothing) dashed. The Noise2Noise loss
@@ -401,7 +401,7 @@ so it does not rank the versions. No version is ground truth.*
 *My ISP minus my ISP without that stage, paired over scenes (removing the tone curve keeps the
 exposure). "Helps" or "hurts" would need a difference more than two standard errors from zero.*
 
-<img width="500" alt="partC_detections_6" src="https://github.com/user-attachments/assets/22c3c0bc-0042-4146-823a-7c614d77dd0b" />
+<img width="500" alt="partC_detections_6" src="Figures/partC_detections_6.png" />
 
 *Figure 9. Three of the 19 detector scenes (`APC_0895`, a bird; `APC_0897`, a teddy bear at an odd
 angle; `APC_0898`, a cat; ISO 500 under LED light) as the phone's JPEG, my pipeline and the minimal
