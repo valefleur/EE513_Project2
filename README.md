@@ -20,8 +20,6 @@ Everything is measured with an uncertainty, every stage is tested against an ind
 implementation or an analytic result, and the one-command run below reproduces it all on a small
 committed sample of the data.
 
-> ✏️ Notes to myself are marked ✏️ (things to fill in). Remove the markers once done.
-
 ## Quick start
 
 ```bash
@@ -433,8 +431,28 @@ procedure matters more than the files.
 | Detector scenes   | `Project2/Detector_Scenes`                      |  43 (19 used) | 250 – 10000             | 1/10000 – 1/15 s | Everyday scenes with COCO objects (cars, cups, cats, birds, a laptop, a person, …) under LED (10), fluorescent (5), cloudy daylight (3) and incandescent (1) light; several at night, noisy, over-exposed or at odd angles. Choices and labels in [`misc/detector_scenes.csv`](misc/detector_scenes.csv)                                                                                                                                  |
 | Project 1 charts  | (Project 1 repository)                          |               |                         |                  | ColorChecker under six lights, for the white balance gains and color matrices                                                                                                                                                                                                                                                                                                                                                             |
 
-> ✏️ Worth recording too: the Lightroom capture settings (raw profile, any "enhance" options, the
-> 16:9 crop of the JPEGs), and why ISO 2000 was chosen for the ground-truth burst.
+**Capture settings.** The Lightroom camera was in Professional mode with HDR off, ISO and shutter
+set by hand. Lightroom saves a JPEG by default; each DNG was exported with its DNG option. The
+develop settings Lightroom writes into the DNG, read with `exiftool`
+([`misc/lightroom_settings.csv`](misc/lightroom_settings.csv)), are the same in all 291 DNGs used in
+Projects 2 and 3:
+
+- Adobe Standard camera profile (Adobe Color look), process version 15.4, custom white balance.
+- Sharpening, luminance and color noise reduction all 0; lens profile corrections off; no
+  Enhance or Super Resolution.
+- A crop to the middle 75% of the height (top 0.125, bottom 0.875): the 16:9 framing of the
+  phone's JPEGs. The exceptions are seven detector scenes shot with digital zoom (`APC_0856`–`0858`,
+  `0860`–`0862`, `0865`), whose crops are tighter; Part C finds each JPEG's framing by template
+  matching, which covers these too.
+
+These are rendering instructions. They don't change the raw data stored in the DNG, which is what
+this pipeline reads, so it ignores them. The phone's JPEG, by contrast, is tagged as already
+vignette-corrected.
+
+**Why ISO 2000 for the ground truth.** It was already used in Homework 7, and Part 0 measured that
+its 20-frame mean is quiet enough: the mean's leftover noise is 1% of each demosaicer's error and
+caps any Part A score at 38.0 dB, against a 26.4 dB baseline. Its single frames, meanwhile, are
+noisy enough to give the denoiser real work.
 
 ## What I would do next
 
