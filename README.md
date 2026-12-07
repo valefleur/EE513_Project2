@@ -134,6 +134,11 @@ raw DN ─► black level ─► defective pixels ─► lens shading ─► whi
 - **Testing:** on real held-out frames at all five ISOs, against the mean of the burst's other
   frames, with PSNR on the raw planes, and PSNR, SSIM and LPIPS on the display image.
 
+<img width="500" alt="part0_crop_busiest" src="Figures/demo/apple_denoisers.png" />
+
+_Figure 1. Various denoisers and their difference with the "clean" aligned burst on the fine detail
+of the apple skin._
+
 ### Deployment and the detector (Part C)
 
 - The trained network is exported to **ONNX** and timed on a full 12-megapixel frame on the CPU
@@ -190,7 +195,7 @@ reference's own noise accounts for._
 
 <img width="500" alt="part0_crop_busiest" src="Figures/part0_crop_busiest.png" />
 
-_Figure 1. The most detailed crop of the ISO 2000 still life, magnified: the averaged-burst
+_Figure 2. The most detailed crop of the ISO 2000 still life, magnified: the averaged-burst
 reference, bilinear demosaicing and MHC demosaicing of its re-mosaicked version. Fine, high-contrast
 edges like these grass blades are where the two methods differ, and where the reference's own
 red/blue misregistration matters._
@@ -228,14 +233,14 @@ comparison. The truth's own residual noise caps any row at about 38 dB._
 
 <img width="500" alt="partA_ablation_crops" src="Figures/partA_ablation_crops.png" />
 
-_Figure 2. The same crop of the ISO 2000 still life through the truth, the correct pipeline and
+_Figure 3. The same crop of the ISO 2000 still life through the truth, the correct pipeline and
 every ablation in the table above, all at the same exposure, so a change in brightness counts as
 an error. The rows that cost the most (black level, lens shading) are the ones that change the
 picture most visibly; the sharpening rows differ only in their grain._
 
 <img width="1000" alt="partA_shading_maps" src="Figures/partA_shading_maps.png" />
 
-_Figure 3. Lens shading measured from 8 flat fields at ISO 200, per Bayer channel, each relative to
+_Figure 4. Lens shading measured from 8 flat fields at ISO 200, per Bayer channel, each relative to
 its own center (left four), and the color shading R/G and B/G (right two). The lens passes only
 about 21% of the center's light to the corners, in every channel alike, so color shading is under
 a few percent; correcting it multiplies corner pixels, and their noise, by about five._
@@ -264,7 +269,7 @@ Pure-gain K: Project 1's ISO 64 value (0.2532 DN/e⁻) × ISO / 64._
 
 <img width="500" alt="noise_iso_K_vs_iso" src="Figures/noise_iso_K_vs_iso.png" />
 
-_Figure 4. Conversion gain against ISO on log axes: the burst fits per pixel and from block means,
+_Figure 5. Conversion gain against ISO on log axes: the burst fits per pixel and from block means,
 the camera's own DNG noise profile, and the dashed line pure analog gain would follow. The
 measurements flatten above about ISO 430, where BaselineExposure takes over, while the line keeps
 rising. They also sit above the line at low ISO (2× at ISO 64), which the block-mean fits suggest is
@@ -322,15 +327,15 @@ to 0.007, in `misc/project2_full_data_output.txt`. By LPIPS, the two networks ti
 
 <img width="500" alt="partB_crop_dncnn_loses" src="Figures/partB_crop_dncnn_loses.png" />
 
-_Figure 5. ISO 2000: the crop where the DnCNN does worst against non-local means. Noisy frame, NLM,
+_Figure 6. ISO 2000: the crop where the DnCNN does worst against non-local means. Noisy frame, NLM,
 DnCNN, the truth (mean of the other frames) and the DnCNN's error ×4. Its detail is judged
 faithful by a high-pass test (88% of the truth's fine-scale energy, correlated with it) rather than
 by eye: it loses detail slightly, but invents none._
 
 <img width="500" alt="partB_crop_dncnn_wins" src="Figures/partB_crop_dncnn_wins.png" />
 
-_Figure 6. ISO 2000: the crop where the DnCNN does best against non-local means, laid out as in
-Figure 5. Also judged faithful (87% of the truth's fine-scale energy)._
+_Figure 7. ISO 2000: the crop where the DnCNN does best against non-local means, laid out as in
+Figure 6. Also judged faithful (87% of the truth's fine-scale energy)._
 
 <img width="500" alt="partB_training_loss" src="Figures/partB_training_loss.png" />
 <img width="500" alt="partB_n2n_training_loss" src="Figures/partB_n2n_training_loss.png" />
@@ -402,7 +407,7 @@ exposure). "Helps" or "hurts" would need a difference more than two standard err
 
 <img width="500" alt="partC_detections_6" src="Figures/partC_detections_6.png" />
 
-_Figure 9. Three of the 19 detector scenes (`APC_0895`, a bird; `APC_0897`, a teddy bear at an odd
+_Figure 8. Three of the 19 detector scenes (`APC_0895`, a bird; `APC_0897`, a teddy bear at an odd
 angle; `APC_0898`, a cat; ISO 500 under LED light) as the phone's JPEG, my pipeline and the minimal
 raw conversion show them, with every detection above 0.5. The minimal raw version, linear and so
 much darker without a tone curve, finds fewer objects on this page (7 against my pipeline's 10 and the phone's 11)._
