@@ -66,8 +66,15 @@ report draft exists.
    tables and figure captions from the Dec 5 full run. Video: `uv run python project2.py --demo`
    runs the pipeline on one raw file stage by stage, with a plain-language caption per stage in the
    terminal and each stage's result in a window at a fixed place (`--demo-window x,y,w,h`, default
-   700,60,760,620; terminal to its left), then the finished image and the key figures (one Part C
-   page, `partC_detections_6.png`). No narration needed; previews land in `output/.../demo/`.
+   700,60,760,620; terminal to its left), then the finished image, a full-screen sheet of every
+   stage side by side, and the key figures (one Part C page, `partC_detections_6.png`; the shading
+   maps and both DnCNN-vs-NLM crops at full screen width). Before the figures, a denoiser close-up:
+   a crop of the apple in one ISO 2000 frame (centered at image x = 3425, y = 325 by default;
+   `--demo-apple X,Y` moves it, `--demo-apple auto` finds the reddest region; `--demo-crop` sets
+   its size), its clean reference (aligned burst mean), and NLM, the DnCNN and N2N on it, then `apple_denoisers.png` (all of them plus difference images). No
+   narration needed; previews and the apple crops land in `<output>/demo/` (sample runs:
+   `output/project2/sample/demo/`, printed at the start). The apple close-up uses the full burst
+   whenever it is on disk, with or without `--data full`. Terminal text wraps at 95 characters.
 
 ---
 
@@ -760,3 +767,23 @@ one-page statement draws on it; add new rows there.
   the terminal, each stage's preview and then the key figures shown for `--demo-seconds` in a
   window at `--demo-window` (Tk, or macOS Preview via AppleScript, or none); `isp.run_pipeline`
   gained before/after stage callbacks (no effect when unused). Four tests, headless.
+- Demo cleanup: after the finished image, a full-screen sheet of every stage side by side
+  (`demo.contact_sheet`, `10_all_stages.jpg`); the three short, wide figures (shading maps, DnCNN
+  wins / loses) open at the full screen width (`Viewer.wide_window`), the rest at `--demo-window`.
+  Screen size from Tk or, with Preview, from Finder. Two more tests.
+- Demo denoiser close-up (`project2.demo_denoisers`): the apple found by `demo.reddest_region`
+  (shown on a locator thumbnail; `--demo-apple` overrides), Part B's pair construction, NLM / DnCNN /
+  N2N with display PSNR and detail energy ratio; saves `apple_clean/noisy/nlm/dncnn/n2n.png` and
+  `apple_denoisers.png` (images, the clean crop's fine detail, each version minus clean). Sample
+  runs use the committed grass crop. All demo text wrapped at 100 characters. Three more tests.
+- `--demo-apple` takes X,Y in image pixels (as an image viewer shows them) and defaults to the apple,
+  measured by hand at x = 3425, y = 325 (`DEMO_APPLE_XY`); `auto` keeps the reddest-region search.
+  Was ROW,COL in plane pixels with the search as default, which was hard to use. One more test.
+- Demo fixes: the apple close-up used the committed grass crop unless `--data full` was given (the
+  default is sample), so the apple never showed; it now uses the still-life burst whenever it is on
+  disk and says when it falls back. The output folder is printed at the start. Demo text wraps at
+  95 characters (`DEMO_WIDTH`, `demo_say`; `report.say` gained a `width`). Test of the full-burst
+  branch with a faked burst.
+- Demo: the lens check's 104-character line (printed when the close-up loads the full burst) is
+  captured and rewrapped at 95; the faked-burst test now prints it and checks the width. Caught on
+  the Mac, where the full burst is on disk; this container's sample-only run never printed it.

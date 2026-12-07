@@ -40,10 +40,13 @@ averaged burst are Professor McNames' ([Assignment], "Where ground truth comes f
 Written with help from Claude (Anthropic).
 """
 import argparse
+import contextlib
 import functools
+import io
 import resource
 import shutil
 import sys
+import textwrap
 import time
 from pathlib import Path
 import cv2
@@ -1919,6 +1922,12 @@ DEMO_FIGURES = (
     ("partB_crop_dncnn_loses.png", "Part B: and a crop where the DnCNN loses"),
     ("partC_detections_6.png", "Part C: detections on the phone JPEG, my ISP and the minimal raw path"),
 )
+# Center of the apple in the ISO 2000 still life, image pixels (x from the left, y from the top),
+# measured by hand on the full 4032 x 3024 frame: the denoiser close-up's default crop.
+DEMO_APPLE_XY = (3425, 325)
+DEMO_WIDTH = 95          # characters per line of the demo's terminal text (readable in a recording)
+# Short, wide figures: shown at the full screen width instead of the --demo-window size.
+DEMO_WIDE_FIGURES = {"partA_shading_maps.png", "partB_crop_dncnn_wins.png", "partB_crop_dncnn_loses.png"}
 
 
 def demo_caption(stage, c, lighting, model, exposure=None):
@@ -1944,10 +1953,17 @@ def demo_caption(stage, c, lighting, model, exposure=None):
     }[stage]
 
 
+def demo_say(text, indent=0, hang=0):
+    """report.say at the demo's line width (DEMO_WIDTH)."""
+    report.say(text, indent, hang, width=DEMO_WIDTH)
+
+
 def run_demo(args):
     """--demo: one raw file through the correct pipeline, one stage at a time, each stage's result
     shown in a window at --demo-window for --demo-seconds; then the finished image; then the
-    project's key figures (DEMO_FIGURES, from Figures/ or the output folder). For a screen
+    project's key figures (DEMO_FIGURES, from Figures/ or the output folder). After the finished
+    image, one full-screen sheet puts every stage's preview side by side; DEMO_WIDE_FIGURES are shown
+    at the full screen width, everything else at --demo-window. For a screen
     recording without narration: the terminal says what each step does, the window shows it.
     Writes the previews to <output>/demo/; touches nothing else (no results2.json)."""
     raw = Path(args.demo_raw or args.sample_scene)
@@ -1956,17 +1972,22 @@ def run_demo(args):
     viewer = demo.Viewer(args.demo_viewer, demo.parse_window(args.demo_window), args.demo_seconds)
     out_dir = args.output / "demo"
     out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob("*.jpg"):
+    for old in [*out_dir.glob("*.jpg"), *out_dir.glob("apple_*.png")]:
         old.unlink()
-    step = lambda text: (print(f"\n  {text}", flush=True), time.sleep(min(1.0, args.demo_seconds / 4)))
+    step = lambda text: (print(), demo_say(text, indent=2, hang=4), sys.stdout.flush(),
+                         time.sleep(min(1.0, args.demo_seconds / 4)))
 
-    print(f"\nNote: I am not yet ready to share my voice with AI and therefore I will not be talking during this video.")
-    print(f"Instead, the terminal will print what is happening at each stage and a window will show the results as the\nimage goes through my ISP.  Enjoy!")
+    print()
+    demo_say("Note: I am not yet ready to share my voice with AI and therefore I will not be talking during "
+               "this video. Instead, the terminal will print what is happening at each stage and a window will "
+               "show the results as the image goes through my ISP.  Enjoy!")
+    print()
     # pause for 3 seconds to let the user read the note before starting the demo
     time.sleep(3)
 
     report.banner("DEMO", "ISP", f"{raw.name}: raw sensor data -> finished image")
-    print(f"    {viewer.describe()}")
+    demo_say(viewer.describe(), indent=4, hang=4)
+    demo_say(f"saving previews and crops to {report.rel(out_dir)}/ (--output sets the folder)", indent=4, hang=4)
     planes, _ = bu.load_rggb_planes_dn(raw)
     md = meta.raw_metadata(raw)
     iso = int(md.iso)
@@ -1982,7 +2003,9 @@ def run_demo(args):
 
     def before(stage):
         shown["n"] += 1
-        print(f"\n  {shown['n']}/{len(stages)}  {demo_caption(stage, c, lighting, model)} ...", end="", flush=True)
+        line = f"{shown['n']}/{len(stages)}  {demo_caption(stage, c, lighting, model)} ..."
+        print("\n" + textwrap.fill(line, width=DEMO_WIDTH - 8, initial_indent="  ", subsequent_indent="        "),
+              end="", flush=True)                       # the stage's time follows on the same line
 
     def after(stage, x, seconds, exposure):
         print(f" {seconds:.1f} s", flush=True)
@@ -1999,19 +2022,134 @@ def run_demo(args):
          f"({time.perf_counter() - t0 - total:.0f} s more spent showing the steps). Finished image:")
     viewer.show(final, f"My ISP: {raw.name}, finished")
 
+    step("Every stage side by side:")
+    tiles = [(out_dir / "00_raw.jpg", "0 raw")] + [(out_dir / f"{k:02d}_{s}.jpg", f"{k} {s}")
+                                                    for k, s in enumerate(stages, 1)]
+    sheet = demo.contact_sheet(tiles, out_dir / f"{len(stages) + 1:02d}_all_stages.jpg",
+                               note="0-7: sensor / linear data,\nshown with a plain gamma\nfor viewing.\n8-9: the display image.")
+    viewer.show(sheet, f"{raw.name}: every stage of my ISP, side by side", viewer.full_window())
+
+    demo_denoisers(args, viewer, out_dir, step, calib)
+
     figures = [(demo_figure_path(name, args.output), caption) for name, caption in DEMO_FIGURES]
     if any(f for f, _ in figures):
         step("Results from the rest of the project:")
     for f, caption in figures:
         if f is None:
             continue
-        print(f"    {caption}", flush=True)
-        viewer.show(f, caption)
+        demo_say(caption, indent=4, hang=4)
+        viewer.show(f, caption, viewer.wide_window(f) if f.name in DEMO_WIDE_FIGURES else None)
     missing = [name for (name, _), (f, _) in zip(DEMO_FIGURES, figures) if f is None]
     if missing:
-        print(f"\n    not found (run the parts first): {', '.join(missing)}")
-    print(f"\n  previews and the finished image: {report.rel(out_dir)}/")
+        print()
+        demo_say(f"not found (run the parts first): {', '.join(missing)}", indent=4, hang=4)
+    print()
+    demo_say(f"previews, the finished image and the denoiser crops: {report.rel(out_dir)}/", indent=2, hang=4)
+    demo_say(f"Thank you!")
     return 0
+
+
+def demo_denoisers(args, viewer, out_dir, step, calib):
+    """The denoisers on fine detail: one noisy still-life frame, a crop of the red apple's skin.
+
+    Full data: the ISO 2000 still life (--demosaic-burst). The crop (--demo-crop plane px, twice
+    that in image px) is centered on --demo-apple (x, y in image pixels; default DEMO_APPLE_XY, the
+    apple measured by hand) or, with --demo-apple auto, on the
+    reddest region of frame 0 (demo.reddest_region), and a thumbnail shows where it is. Sample
+    data: the committed crop, which holds grass and no apple; same comparison.
+
+    Exactly Part B's construction (lrn.burst_pairs): the burst aligned with --align, the noise
+    model from frame 0 with the dark-frame floor, frame 1 as loaded as the noisy input, the mean of
+    the other frames moved onto it as the clean reference. NLM, the supervised DnCNN and the
+    Noise2Noise DnCNN (each if its model file exists) denoise it in the stabilized domain, and
+    everything is rendered like Part B (Part A's stages, no denoising, no sharpening, the clean
+    image's exposure). Scores: display PSNR against the clean crop and the detail energy ratio
+    (learned.detail_verdict). Saved: apple_clean, apple_noisy, apple_<method> (PNG, display, one
+    pixel per pixel) and apple_denoisers.png (all of them plus difference images).
+    """
+    size = args.demo_crop
+    span = args.saturation - args.black_level
+    burst_dir = Path(args.demosaic_burst)
+    paths = sorted(meta.get_image_paths(burst_dir)) if burst_dir.exists() else []
+    if len(paths) < lrn.TEST_FRAMES + 2:          # the full still life is not on this machine
+        source = part0_source(args)
+        where = (f"the committed crop (grass; the apple is only in the full burst, {report.rel(burst_dir)}, "
+                 f"which is not here" + (", so --demo-apple is ignored)" if args.demo_apple is not None else ")"))
+        full_shape = source["full_plane_shape"] or FULL_PLANE_SHAPE
+    else:
+        frame0, pattern = bu.load_rggb_planes(paths[0], args.black_level, args.saturation)
+        gains, _, _ = cal.white_balance_gains(STILL_LIFE_LIGHTING)
+        if args.demo_apple is None:
+            args.demo_apple = DEMO_APPLE_XY
+        if args.demo_apple == "auto":
+            center, score = demo.reddest_region(frame0, gains)
+            how = (f"the reddest region of frame 0 (R / max(G, B) = {score:.1f}), image x = "
+                   f"{2 * center[1]}, y = {2 * center[0]}")
+        else:
+            x, y = args.demo_apple
+            center = demo.image_to_plane(x, y, pattern)
+            how = f"image x = {x}, y = {y} (--demo-apple X,Y to move it)"
+        origin = demo.crop_origin(center, size, frame0.shape[1:])
+        loc = demo.locator(frame0, gains, origin, size, out_dir / "apple_where.jpg")
+        del frame0
+        with contextlib.redirect_stdout(io.StringIO()) as said:    # the lens check prints a 104-char line
+            source = burst_source(burst_dir, args, crop=size, at=origin)
+        for line in said.getvalue().splitlines():
+            demo_say(line, indent=4, hang=4)
+        where = f"{burst_dir.name}, centered on {how}"
+        full_shape = FULL_PLANE_SHAPE
+    iso = source["isos"][0]
+    stack, shifts, raw = bu.aligned_frames(source["frames"](), align_interp(args), keep_raw=True)
+    e = bu.valid_margin(shifts) + ALIGN_EDGE
+    stack, raw = stack[:, :, e:-e, e:-e], raw[:, :, e:-e, e:-e]
+    px = f"{2 * stack.shape[3]} x {2 * stack.shape[2]} px"
+    step(f"Denoisers on fine detail: one frame of the ISO {iso} still life, a {px} crop of {where}. The clean "
+         f"reference is the mean of the other {len(stack) - 1} frames of the burst, aligned.")
+    if source.get("cache") is None and source["origin"] is not None and (out_dir / "apple_where.jpg").exists() \
+            and source["name"] == burst_dir.name:
+        viewer.show(out_dir / "apple_where.jpg", f"Where the crop is ({source['name']}, frame 0)")
+    floor = cal.read_noise_floor(calib, iso, span)
+    bp = lrn.burst_pairs(stack, raw=raw, shifts=shifts, floor=floor, interpolation=align_interp(args))
+    pair, model = bp["pairs"][0], bp["model"]
+    a, b = model["a"], max(model["b"], 0.0)
+    methods = [("NLM", isp.nlm_denoise_planes)]
+    for name, path in (("DnCNN", Path(args.model)), ("N2N", Path(args.n2n_model))):
+        if path.exists():
+            net, _ = lrn.load_model(path)
+            methods.append((name, functools.partial(lrn.learned_denoise_planes, net=net, device="cpu")))
+        else:
+            demo_say(f"({name} skipped: no model at {report.rel(path)})", indent=4)
+    origin = source["origin"] if source["origin"] is not None else (0, 0)
+    origin = (origin[0] + e, origin[1] + e)
+    sl_cal = still_life_calibration(args, calib, iso, origin, stack.shape[2:], full_shape)
+    render = ("defects", "shading", "wb", "demosaic", "color", "tone")
+    sl_cal["exposure"] = None
+    clean, tinfo = isp.run_pipeline(pair["truth"], sl_cal, render)
+    sl_cal["exposure"] = tinfo["exposure"]
+    planes = {"noisy": pair["noisy"]}
+    for name, fn in methods:
+        planes[name] = fn(pair["noisy"], a, b)
+    m = PARTB_MARGIN
+    versions, scores = {}, {}
+    demo.save_rgb(clean, out_dir / "apple_clean.png")
+    viewer.show(out_dir / "apple_clean.png", "Clean reference: the aligned mean of the other frames")
+    for name, pl in planes.items():
+        img, _ = isp.run_pipeline(pl, sl_cal, render)
+        versions[name] = img
+        v = lrn.detail_verdict(img[m:-m, m:-m], clean[m:-m, m:-m])
+        scores[name] = {"psnr": dm.psnr(img, clean, 1.0, m), "energy_ratio": v["energy_ratio"], "kept": v["kept"]}
+        f = demo.save_rgb(img, out_dir / f"apple_{name.lower()}.png")
+        s = scores[name]
+        demo_say(f"{name:5s}  {s['psnr']:.2f} dB against the clean crop; fine detail x{s['energy_ratio']:.2f} of the "
+                   f"clean crop's, correlation {s['kept']:.2f}", indent=4, hang=7)
+        viewer.show(f, f"{'One noisy frame' if name == 'noisy' else name}: {s['psnr']:.2f} dB, "
+                       f"detail x{s['energy_ratio']:.2f}")
+    fig = demo.denoiser_figure(clean, versions, scores, out_dir / "apple_denoisers.png",
+                               f"Denoisers on fine detail: ISO {iso}, {px} crop "
+                               f"(PSNR against the aligned burst mean; detail = high-pass energy vs. the clean crop)")
+    step("Side by side, with each one's difference from the clean crop (noise left in, detail removed, "
+         "anything invented):")
+    viewer.show(fig, "Denoisers side by side", viewer.wide_window(fig))
 
 
 def demo_figure_path(name, output):
@@ -2051,6 +2189,14 @@ def build_parser():
     dm_.add_argument("--demo-window", default="700,60,760,620",
                      help="where the image window goes: x,y,width,height in screen points from the top-left "
                           "(default 700,60,760,620; put the terminal at the left)")
+    dm_.add_argument("--demo-apple", type=demo.parse_point, default=None, metavar="X,Y",
+                     help=f"center of the denoiser close-up in image pixels of the full frame, x (from the "
+                          f"left) then y (from the top), as an image viewer shows them, e.g. --demo-apple "
+                          f"{DEMO_APPLE_XY[0]},{DEMO_APPLE_XY[1]} (the default: the apple in the ISO 2000 still "
+                          f"life); 'auto' finds the reddest region instead. Needs the full burst on disk "
+                          f"(--demosaic-burst); used with or without --data full")
+    dm_.add_argument("--demo-crop", type=int, default=192,
+                     help="side of the denoiser close-up in plane pixels (default 192 = 384 x 384 image px)")
     dm_.add_argument("--demo-viewer", choices=("auto", "tk", "preview", "none"), default="auto",
                      help="tk (matplotlib window), preview (macOS Preview via AppleScript), none (print paths); "
                           "auto: tk if available, else preview on macOS")

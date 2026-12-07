@@ -14,9 +14,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PM = "\u00b1"
 
 
-def say(text, indent=0, hang=0):
-    """Print `text` wrapped at WIDTH. `indent` indents every line; `hang` indents continuation lines more."""
-    print(textwrap.fill(text, width=WIDTH, initial_indent=" " * indent,
+def say(text, indent=0, hang=0, width=None):
+    """Print `text` wrapped at `width` (default WIDTH). `indent` indents every line; `hang` indents
+    continuation lines more."""
+    print(textwrap.fill(text, width=width or WIDTH, initial_indent=" " * indent,
                         subsequent_indent=" " * (indent + hang)))
 
 
