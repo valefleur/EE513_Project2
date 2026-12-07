@@ -1,0 +1,219 @@
+data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+output: output/project2; results: results2.json
+
+=================== noise_iso (full data) ===================
+  [Noise vs. ISO] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the
+      repository)
+
+  CHECK R1 -- conversion gain vs. ISO, and is the raw noise white? (full frames)
+  ==============================================================================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set5_ISO64: ISO 64, 26 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set4_ISO80: ISO 80, 20 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set1_ISO200: ISO 200, 20 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set2_ISO1000: ISO 1000, 20 frames ...
+  images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000: ISO 2000, 20 frames ...
+    Test 1, whiteness. Correlation of d = frame 0 - mean of the others between mosaic neighbors (0
+        for true raw; lag (0,1) and (1,0) are different colors, (0,2) and (2,0) the same color), and
+        K refitted from k x k block means (equal at every k for white noise).
+    ISO       rho (0,1)      rho (1,0)      rho (1,1)       rho (0,2)       rho (2,0)  |g0 - 1|
+    ----  -------------  -------------  -------------  --------------  --------------  --------
+    64    0.111 ± 0.000  0.136 ± 0.000  0.123 ± 0.000   0.020 ± 0.000   0.064 ± 0.000    0.0441
+    80    0.091 ± 0.000  0.136 ± 0.000  0.126 ± 0.000  -0.014 ± 0.000   0.059 ± 0.000    0.0300
+    200   0.065 ± 0.000  0.066 ± 0.000  0.141 ± 0.000   0.019 ± 0.000   0.004 ± 0.000    0.0170
+    1000  0.039 ± 0.000  0.030 ± 0.000  0.129 ± 0.000   0.025 ± 0.000  -0.009 ± 0.000    0.0070
+    2000  0.075 ± 0.000  0.044 ± 0.000  0.123 ± 0.000   0.049 ± 0.000  -0.030 ± 0.000    0.0116
+    |g0 - 1|: frame 0's brightness against the other frames (largest over the planes), removed
+        before differencing. K_ref: the largest block with enough blocks to fit.
+
+    ISO     K_1 [DN/e-]    K_2 [DN/e-]    K_4 [DN/e-]    K_8 [DN/e-]   K_16 [DN/e-]  K_ref / K_1
+    ----  -------------  -------------  -------------  -------------  -------------  -----------
+    64    0.574 ± 0.030  0.845 ± 0.035  1.079 ± 0.040  1.056 ± 0.041  0.931 ± 0.049  1.62 (k 16)
+    80    0.590 ± 0.023  0.876 ± 0.032  1.091 ± 0.037  1.119 ± 0.037  1.056 ± 0.069  1.79 (k 16)
+    200   1.037 ± 0.008  1.393 ± 0.026  1.697 ± 0.038  1.768 ± 0.035  1.863 ± 0.041  1.80 (k 16)
+    1000  2.043 ± 0.010  2.588 ± 0.022  3.055 ± 0.048  3.205 ± 0.055  3.184 ± 0.147  1.56 (k 16)
+    2000  2.253 ± 0.017  2.999 ± 0.056  3.609 ± 0.071  3.813 ± 0.078  4.067 ± 0.131  1.80 (k 16)
+
+
+    The same test on 4 flat-field pairs, ISO 200 (no scene, no resampling; signal 0.03-0.55 of full
+        scale). Burst leftovers (alignment, light drift) can mimic smoothing; here they can't.
+    flats        rho (0,1)      rho (1,0)      rho (1,1)       rho (0,2)       rho (2,0)
+    -------  -------------  -------------  -------------  --------------  --------------
+    ISO 200  0.001 ± 0.000  0.002 ± 0.000  0.101 ± 0.000  -0.021 ± 0.000  -0.027 ± 0.000
+    flats      K_1 [DN/e-]    K_2 [DN/e-]    K_4 [DN/e-]    K_8 [DN/e-]   K_16 [DN/e-]  K_ref / K_1
+    -------  -------------  -------------  -------------  -------------  -------------  -----------
+    ISO 200  0.906 ± 0.022  1.045 ± 0.015  1.098 ± 0.014  1.092 ± 0.017  1.059 ± 0.023  1.17 (k 16)
+
+    Test 2, K vs. ISO. ISO-scaled = P1's ISO 64 K (0.2532 DN/e-) x ISO / 64 (pure analog gain).
+        Analog ISO = ISO / 2^BaselineExposure, the EV the raw converter adds and the DN never see;
+        analog-scaled = 0.790 DN/e- (flat-field PTC, ISO 200) x analog ISO / 200. Vendor = the DNG's
+        NoiseProfile S x span.
+    ISO     K_1  K_ref  ISO-scaled  BaselineExp.  analog ISO  analog-scaled  K_1 / an.  vendor
+    ----  -----  -----  ----------  ------------  ----------  -------------  ---------  ------
+    64    0.574  0.931       0.253          0.00          64          0.253       2.27   0.316
+    80    0.590  1.056       0.317          0.01          79          0.314       1.88   0.403
+    200   1.037  1.863       0.791          0.02         197          0.779       1.33   0.920
+    1000  2.043  3.184       3.956          1.21         432          1.707       1.20   1.935
+    2000  2.253  4.067       7.912          2.21         432          1.707       1.32   1.918
+    LaTeX: output/project2/noise_iso/noise_iso.txt; table (CSV): output/project2/noise_iso/noise_iso.csv; figure: output/project2/noise_iso/noise_iso_K_vs_iso.png
+
+=================== part_b (full data) ===================
+  [Part B] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+
+  PART B -- learned denoiser vs. non-local means (full frames)
+  ============================================================
+     ISO  frames      K [DN/e-]     read [e-]          a          b
+    ----  ------  -------------  ------------  ---------  ---------
+      64      26  0.698 ± 0.027   1.39 ± 0.36  1.955e-04   7.43e-08
+      80      20  0.745 ± 0.030  not resolved  2.089e-04   8.32e-09
+     200      20  1.159 ± 0.012  not resolved  3.249e-04  -4.90e-09
+    1000      20  2.114 ± 0.010   1.33 ± 0.08  5.925e-04   6.25e-07
+    2000      20  2.449 ± 0.022  not resolved  6.863e-04  -4.93e-07
+    Noise model per burst: one never-scored frame against the mean of the others. Frame 0, the only
+        one never resampled; scored frames 1-4 as loaded, with the mean moved onto each (--no-shift-
+        truth: the last frame and frames 0-3 resampled onto frame 0's grid, which quiets their noise
+        and reads K low). Above about ISO 430 the analog gain stops and K stops rising: the rest of
+        the ISO is DNG BaselineExposure (review R1, --noise-iso).
+    training on mps (torch 2.14.0, cuda False, mps True): 3000 steps x 16 patches of 64 x 64 plane
+        px, noise levels ISO 200, 1000, 2000, 19 clean scene(s) binned 2 x 2
+..................................................  50/3000  mean loss 1.120e-03
+..................................................  100/3000  mean loss 9.696e-04
+..................................................  150/3000  mean loss 8.791e-04
+..................................................  200/3000  mean loss 7.498e-04
+..................................................  250/3000  mean loss 6.493e-04
+..................................................  300/3000  mean loss 5.662e-04
+..................................................  350/3000  mean loss 4.922e-04
+..................................................  400/3000  mean loss 4.433e-04
+..................................................  450/3000  mean loss 3.861e-04
+..................................................  500/3000  mean loss 3.740e-04
+..................................................  550/3000  mean loss 3.515e-04
+..................................................  600/3000  mean loss 3.441e-04
+..................................................  650/3000  mean loss 3.332e-04
+..................................................  700/3000  mean loss 3.308e-04
+..................................................  750/3000  mean loss 3.250e-04
+..................................................  800/3000  mean loss 3.196e-04
+..................................................  850/3000  mean loss 3.150e-04
+..................................................  900/3000  mean loss 3.044e-04
+..................................................  950/3000  mean loss 3.091e-04
+..................................................  1000/3000  mean loss 3.021e-04
+..................................................  1050/3000  mean loss 2.985e-04
+..................................................  1100/3000  mean loss 2.967e-04
+..................................................  1150/3000  mean loss 2.985e-04
+..................................................  1200/3000  mean loss 2.993e-04
+..................................................  1250/3000  mean loss 2.824e-04
+..................................................  1300/3000  mean loss 2.848e-04
+..................................................  1350/3000  mean loss 2.796e-04
+..................................................  1400/3000  mean loss 2.877e-04
+..................................................  1450/3000  mean loss 2.759e-04
+..................................................  1500/3000  mean loss 2.835e-04
+..................................................  1550/3000  mean loss 2.807e-04
+..................................................  1600/3000  mean loss 2.881e-04
+..................................................  1650/3000  mean loss 2.811e-04
+..................................................  1700/3000  mean loss 2.806e-04
+..................................................  1750/3000  mean loss 2.769e-04
+..................................................  1800/3000  mean loss 2.708e-04
+..................................................  1850/3000  mean loss 2.742e-04
+..................................................  1900/3000  mean loss 2.801e-04
+..................................................  1950/3000  mean loss 2.694e-04
+..................................................  2000/3000  mean loss 2.803e-04
+..................................................  2050/3000  mean loss 2.763e-04
+..................................................  2100/3000  mean loss 2.708e-04
+..................................................  2150/3000  mean loss 2.787e-04
+..................................................  2200/3000  mean loss 2.743e-04
+..................................................  2250/3000  mean loss 2.641e-04
+..................................................  2300/3000  mean loss 2.769e-04
+..................................................  2350/3000  mean loss 2.725e-04
+..................................................  2400/3000  mean loss 2.786e-04
+..................................................  2450/3000  mean loss 2.684e-04
+..................................................  2500/3000  mean loss 2.724e-04
+..................................................  2550/3000  mean loss 2.704e-04
+..................................................  2600/3000  mean loss 2.576e-04
+..................................................  2650/3000  mean loss 2.707e-04
+..................................................  2700/3000  mean loss 2.659e-04
+..................................................  2750/3000  mean loss 2.765e-04
+..................................................  2800/3000  mean loss 2.742e-04
+..................................................  2850/3000  mean loss 2.616e-04
+..................................................  2900/3000  mean loss 2.690e-04
+..................................................  2950/3000  mean loss 2.580e-04
+..................................................  3000/3000  mean loss 2.697e-04
+    trained in 1.9 min (0.1 s of it printing progress; 421 patches/s); final loss 2.64e-04 (input
+        noise variance 9.77e-04); saved output/project2/partB/partB_dncnn.pt and
+        models/dncnn_bayer_vst.pt
+    denoiser  device  first [ms]  median [ms]  IQR [ms]  ms / Mpx
+    --------  ------  ----------  -----------  --------  --------
+    NLM       cpu            188          185         2       179
+    DnCNN     mps            317           72        56        69
+    Per call on a 1.03 Mpx crop; median and IQR leave out the first call. Peak memory of the run:
+        2272 MB resident, 1160 MB on the mps device. Table: output/project2/partB/partB_runtime.csv
+
+  DELIVERABLE B -- denoising on held-out real pairs, per ISO (full frames)
+  ========================================================================
+    Display sRGB (Part A render without sharpening), peak 1, 8-px margin; raw = linear Bayer planes.
+    +/- combines the spread over 4 scored frames with the scene-sampling sd over 6 x 8 tiles. LPIPS:
+    lower is better, on tiles of at least 64 px (learned.lpips_slices).
+     ISO  method           raw PSNR     PSNR [dB]             SSIM            LPIPS
+    ----  -----------  ------------  ------------  ---------------  ---------------
+      64  noisy        54.65 ± 0.24  24.93 ± 0.09  0.7970 ± 0.0050  0.1620 ± 0.0069
+      64  NLM          54.93 ± 0.25  25.89 ± 0.14  0.8485 ± 0.0022  0.1371 ± 0.0066
+      64  DnCNN        55.75 ± 0.25  27.85 ± 0.16  0.9117 ± 0.0013  0.0920 ± 0.0026
+      64  DnCNN - NLM                +1.96 ± 0.03
+    ----  -----------  ------------  ------------  ---------------  ---------------
+      80  noisy        53.30 ± 0.26  25.73 ± 0.11  0.8226 ± 0.0045  0.1352 ± 0.0070
+      80  NLM          53.51 ± 0.28  26.38 ± 0.14  0.8574 ± 0.0023  0.1189 ± 0.0070
+      80  DnCNN        54.28 ± 0.27  28.37 ± 0.17  0.9168 ± 0.0013  0.0800 ± 0.0038
+      80  DnCNN - NLM                +1.99 ± 0.05
+    ----  -----------  ------------  ------------  ---------------  ---------------
+     200  noisy        47.57 ± 0.40  28.49 ± 0.18  0.8887 ± 0.0041  0.0673 ± 0.0038
+     200  NLM          47.68 ± 0.41  28.74 ± 0.20  0.9000 ± 0.0031  0.0626 ± 0.0041
+     200  DnCNN        48.15 ± 0.37  30.41 ± 0.22  0.9372 ± 0.0020  0.0436 ± 0.0018
+     200  DnCNN - NLM                +1.66 ± 0.06
+    ----  -----------  ------------  ------------  ---------------  ---------------
+    1000  noisy        42.08 ± 0.17  29.36 ± 0.07  0.8999 ± 0.0035  0.0567 ± 0.0031
+    1000  NLM          42.19 ± 0.18  29.58 ± 0.08  0.9087 ± 0.0023  0.0519 ± 0.0029
+    1000  DnCNN        42.38 ± 0.20  31.08 ± 0.10  0.9405 ± 0.0012  0.0382 ± 0.0012
+    1000  DnCNN - NLM                +1.50 ± 0.06
+    ----  -----------  ------------  ------------  ---------------  ---------------
+    2000  noisy        41.52 ± 0.25  28.83 ± 0.08  0.8916 ± 0.0035  0.0622 ± 0.0029
+    2000  NLM          41.65 ± 0.26  29.10 ± 0.10  0.9031 ± 0.0023  0.0583 ± 0.0038
+    2000  DnCNN        41.98 ± 0.27  30.71 ± 0.12  0.9376 ± 0.0014  0.0434 ± 0.0014
+    2000  DnCNN - NLM                +1.61 ± 0.05
+    Training noise levels: ISO 200, 1000, 2000. Detail verdicts of the DnCNN (high-pass energy of
+        the output vs. the truth, learned.detail_verdict; fabricated, erased or faithful): ISO 64
+        faithful x4; ISO 80 faithful x4; ISO 200 faithful x4; ISO 1000 faithful x4; ISO 2000
+        faithful x4. All methods' verdicts are in partB_summary.csv.
+    LaTeX: output/project2/partB/partB_denoise.txt; tables (CSV): output/project2/partB/partB_scores.csv, partB_summary.csv
+    crop where the DnCNN loses: output/project2/partB/partB_crop_dncnn_loses.png; detail faithful (high-pass energy x0.99 of the truth's, correlation 0.84)
+    crop where the DnCNN wins: output/project2/partB/partB_crop_dncnn_wins.png; detail faithful (high-pass energy x1.14 of the truth's, correlation 0.91)
+
+Wrote 22 entries to results2.json
+results2.json: 39 of 60 entries complete (65%), 21 still open:
+  read_noise_used_e: not measured yet
+  export_format: not measured yet
+  latency_image_size_px: not measured yet
+  latency_learned_stage_cpu_ms: not measured yet
+  latency_learned_stage_gpu_ms: not measured yet
+  gpu_device: not measured yet
+  latency_full_pipeline_ms: not measured yet
+  slowest_stage_name: not measured yet
+  slowest_stage_fraction: not measured yet
+  detector_model: not measured yet
+  detector_confidence_threshold: not measured yet
+  n_detector_scenes: not measured yet
+  detections_phone_isp: not measured yet
+  detections_my_isp: not measured yet
+  detections_raw_minimal: not measured yet
+  detector_mean_confidence_phone_isp: not measured yet
+  detector_mean_confidence_my_isp: not measured yet
+  detector_mean_confidence_raw_minimal: not measured yet
+  detector_agreement_my_isp_vs_phone: not measured yet
+  detector_agreement_raw_minimal_vs_phone: not measured yet
+  detector_agreement_definition: not measured yet

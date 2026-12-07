@@ -1,4 +1,7 @@
 # hw5.py -- Demosaicing: bilinear vs Malvar-He-Cutler
+#
+# The numbered item text in the ''' blocks below is quoted from Professor James McNames'
+# EE 513 HW5 assignment (Exercise 5, Fall 2026); the code answering each item is mine.
 import os
 import numpy as np
 import rawpy

@@ -1,0 +1,283 @@
+data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+output: output/project2; results: results2.json
+
+=================== part0 (full data) ===================
+  [Part 0] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  aligning (fourier shifts) and averaging 20 frames (one pass, one frame in memory) ...
+
+  PART 0 -- demosaicing against the 2x2 reference from the averaged burst (full frames)
+  =====================================================================================
+    burst images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000
+    camera iPhone 16 Pro Max back camera 6.765mm f/1.78, ISO 2000
+    frames averaged                             20  half split 10 + 10
+    largest shift                             0.14  plane px (median 0.06)
+    weakest phase-correlation peak           0.979  median 0.984; far below it = suspect
+    alignment border cropped                     2  plane px per side
+    reference size                     2011 x 1507  px (W x H)
+    noise std, averaged reference         1.05e-03  of full scale = 3.76 DN (MAD 3.00 DN)
+    noise std, single-frame reference     5.08e-03  of full scale = 18.12 DN (MAD 13.97 DN)
+    single / averaged noise ratio             4.82  expect sqrt(N) = 4.47
+    Noise is a standard deviation per pixel value (R, G, B pooled), in linear light where 0 = black
+    and 1 = saturation, so 1 = full scale = 3567.55 DN (4095 - 527.45).
+
+  DELIVERABLE 0 -- PSNR and SSIM vs. each reference (full frames)
+  ===============================================================
+    4-px margin; +/- is the scene-sampling sd over 6 x 8 tiles (metrics.py).
+    reference               method               PSNR [dB]             SSIM  noise share
+    ----------------------  ----------------  ------------  ---------------  -----------
+    averaged                Bilinear          39.84 ± 0.71  0.9678 ± 0.0030           1%
+    averaged                Malvar-He-Cutler  39.77 ± 0.69  0.9647 ± 0.0030           1%
+    averaged                MHC - bilinear    -0.08 ± 0.05
+    ----------------------  ----------------  ------------  ---------------  -----------
+    averaged, R/B co-sited  Bilinear          39.76 ± 0.71  0.9668 ± 0.0031           1%
+    averaged, R/B co-sited  Malvar-He-Cutler  40.79 ± 0.70  0.9715 ± 0.0024           2%
+    averaged, R/B co-sited  MHC - bilinear    +1.03 ± 0.05
+    ----------------------  ----------------  ------------  ---------------  -----------
+    averaged, 2x2 box       Bilinear          36.80 ± 0.57  0.9320 ± 0.0048           0%
+    averaged, 2x2 box       Malvar-He-Cutler  38.12 ± 0.56  0.9491 ± 0.0033           0%
+    averaged, 2x2 box       MHC - bilinear    +1.32 ± 0.03
+    ----------------------  ----------------  ------------  ---------------  -----------
+    single frame            Bilinear          39.11 ± 0.64  0.9573 ± 0.0030          19%
+    single frame            Malvar-He-Cutler  38.81 ± 0.60  0.9511 ± 0.0029          25%
+    single frame            MHC - bilinear    -0.30 ± 0.05
+    noise share = noise-only MSE predicted from the method's kernels and the reference's measured
+    noise (dm.expected_noise_mse) / measured MSE. Near 0%: the score measures interpolation error.
+    Large: it measures noise.
+    LaTeX for the report: output/project2/part0/part0_demosaic_psnr_ssim.txt
+    scores (CSV): output/project2/part0/part0_scores.csv
+    per-frame shifts (CSV): output/project2/part0/part0_frame_shifts.csv
+    crop figure: output/project2/part0/part0_crop_busiest.png
+
+=================== part_a (full data) ===================
+  [Part A] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  burst average loaded from cache output/project2/part0/burst_average_set3_ISO2000.npz (--recompute to rebuild)
+
+  PART A -- classical pipeline and ablation (full frames)
+  =======================================================
+    burst images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000, ISO 2000, 20 frames;
+        region 4022 x 3014 px at plane origin (2, 2)
+    black level [DN]               527.6 527.5 527.5 527.5  R G1 G2 B; dark frames, ISO 2000
+    defective pixels in region                         151  calibration/defect_pixels.csv
+    lens shading                               per channel  calibration/shading_rggb
+    white balance gains R G B            2.706 1.000 1.481  cloudy, 7 charts, sd 0.015 0.000 0.012
+    color matrix                                    cloudy  7 chart matrices, max sd 0.114
+    frame 0 brightness vs. others  1.002 1.003 1.003 1.003  R G1 G2 B; divided out
+    noise model a                                5.945e-04  ± 2.5e-06  (var = a x + b, linear)
+    noise model b                                 1.03e-06  ± 1e-09 (fixed; dark frames, ISO 2000)
+    read noise [DN]                                   3.62  ± 0.00; dark frames, rms of R G1 G2 B
+    conversion gain K = a span               2.121 ± 0.009  DN/e-; ISO-scaled P1 7.912
+    read noise                                 1.71 ± 0.01  e- = read [DN] / K
+
+  DELIVERABLE A -- stage ablation: PSNR cost against the burst truth (full frames)
+  ================================================================================
+    Display sRGB, peak 1, 8-px margin; +/- is the scene-sampling sd over 6 x 8 tiles, costs paired
+    by tile. Positive cost = the correct pipeline is better. Rows 1-3 are the ones reported in
+    results2.json.
+    stage              change                         PSNR [dB]   SSIM      cost [dB]      clean
+    -----------------  --------------------------  ------------  -----  -------------  ---------
+    correct pipeline   none (baseline)             26.43 ± 0.19  0.800                      58.8
+    black level        moved after defect corr...   8.64 ± 0.36  0.516  +17.79 ± 0.59        8.7
+    white balance      swapped with demosaicin...  23.42 ± 0.18  0.754   +3.01 ± 0.13       27.2
+    sharpening         moved first, before bla...  25.80 ± 0.21  0.788   +0.63 ± 0.03       41.1
+    black level        removed (DN / saturatio...   6.77 ± 0.12  0.345  +19.66 ± 0.14        6.8
+    demosaicing        bilinear instead of Mal...  23.92 ± 0.21  0.695   +2.51 ± 0.16       26.7
+    denoising (NLM)    removed                     24.63 ± 0.23  0.725   +1.80 ± 0.16  identical
+    lens shading       removed                     16.61 ± 0.45  0.740   +9.81 ± 0.51       17.0
+    defect correction  removed                     26.43 ± 0.19  0.800   +0.00 ± 0.00       58.3
+    sharpening         removed                     27.39 ± 0.19  0.820   -0.96 ± 0.04       36.0
+    clean = PSNR of the same pipeline run on the noise-free mean instead of one frame. High: the
+    change matters only through noise. Low: it changes the image itself. The truth is the correct
+    pipeline's own output, so changes to demosaicing and white balance are partly scored for
+    differing from MHC / balance-first; Part 0 is the unbiased demosaicing comparison.
+    truth's residual noise, raw              4.36  DN per pixel (mean of 19 frames, half split)
+    truth's residual noise, display        0.0126  rms, display sRGB (0-1)
+    PSNR ceiling set by the truth    37.99 ± 0.23  dB: no row can score above this (first order)
+    Lecture 7's claim on this camera: skipping the black level costs 19.66 ± 0.14 dB; the whole
+        bilinear -> MHC improvement is 2.51 ± 0.16 dB.
+    LaTeX: output/project2/partA/partA_ablation.txt
+    table (CSV): output/project2/partA/partA_ablation.csv
+    figures: output/project2/partA/partA_ablation_crops.png, output/project2/partA/partA_noise_model.png, partA_still_life_truth.jpg / _baseline.jpg
+
+  PART A -- full-resolution run: APC_0689.dng (full frames)
+  =========================================================
+    4030 x 3022 px, ISO 250, lighting 'florescent' (misc/detector_scenes.csv); noise model from the
+        frame itself: a = 1.96e-04, b = 1.58e-07
+    stage     time [s]  share
+    --------  --------  -----
+    black         0.02     1%
+    defects       0.00     0%
+    shading       0.01     0%
+    wb            0.01     0%
+    denoise       1.00    30%
+    demosaic      1.11    33%
+    color         0.11     3%
+    tone          0.93    28%
+    sharpen       0.14     4%
+    total         3.33   100%
+    image: output/project2/partA/partA_full_frame_APC_0689.jpg; times: output/project2/partA/partA_stage_times_APC_0689.csv
+
+=================== part_b (full data) ===================
+  [Part B] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+
+  PART B -- learned denoiser vs. non-local means (full frames)
+  ============================================================
+     ISO  frames      K [DN/e-]    read [DN]    read [e-]          a         b
+    ----  ------  -------------  -----------  -----------  ---------  --------
+      64      26  0.634 ± 0.020  1.85 ± 0.00  2.91 ± 0.09  1.778e-04  2.68e-07
+      80      20  0.673 ± 0.018  1.94 ± 0.00  2.88 ± 0.08  1.886e-04  2.95e-07
+     200      20  1.088 ± 0.004  2.43 ± 0.00  2.24 ± 0.01  3.049e-04  4.66e-07
+    1000      20  2.093 ± 0.012  3.60 ± 0.01  1.72 ± 0.01  5.866e-04  1.02e-06
+    2000      20  2.341 ± 0.007  3.62 ± 0.00  1.55 ± 0.00  6.562e-04  1.03e-06
+    b (the read-noise floor) from the dark frames at each burst's ISO; a fitted with b fixed
+        (noise_fit). Read noise in e- = read [DN] / K, its error from both.
+    Noise model per burst: one never-scored frame against the mean of the others. Frame 0, the only
+        one never resampled; scored frames 1-4 as loaded, with the mean moved onto each (--no-shift-
+        truth: the last frame and frames 0-3 resampled onto frame 0's grid, which quiets their noise
+        and reads K low). Frames aligned and truths moved with an all-pass Fourier shift (no blur;
+        --align bilinear for the old construction, review R17). Above about ISO 430 the analog gain
+        stops and K stops rising: the rest of the ISO is DNG BaselineExposure (review R1, --noise-
+        iso).
+    model: models/dncnn_bayer_vst.pt (trained 2026-12-03 00:26; --retrain to train again)
+    Noise2Noise model models/dncnn_n2n.pt was trained on bilinear-shifted targets, not fourier
+        (review R17): training again
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+    Noise2Noise training on mps: 84 real frame pairs from 6 window(s) disjoint from the test crop,
+        3000 steps x 16 patches, no clean target
+..................................................  50/3000  mean loss 1.854e-03
+..................................................  100/3000  mean loss 1.732e-03
+..................................................  150/3000  mean loss 1.709e-03
+..................................................  200/3000  mean loss 1.596e-03
+..................................................  250/3000  mean loss 1.445e-03
+..................................................  300/3000  mean loss 1.346e-03
+..................................................  350/3000  mean loss 1.300e-03
+..................................................  400/3000  mean loss 1.280e-03
+..................................................  450/3000  mean loss 1.257e-03
+..................................................  500/3000  mean loss 1.244e-03
+..................................................  550/3000  mean loss 1.239e-03
+..................................................  600/3000  mean loss 1.236e-03
+..................................................  650/3000  mean loss 1.227e-03
+..................................................  700/3000  mean loss 1.221e-03
+..................................................  750/3000  mean loss 1.215e-03
+..................................................  800/3000  mean loss 1.213e-03
+..................................................  850/3000  mean loss 1.215e-03
+..................................................  900/3000  mean loss 1.212e-03
+..................................................  950/3000  mean loss 1.204e-03
+..................................................  1000/3000  mean loss 1.209e-03
+..................................................  1050/3000  mean loss 1.196e-03
+..................................................  1100/3000  mean loss 1.198e-03
+..................................................  1150/3000  mean loss 1.198e-03
+..................................................  1200/3000  mean loss 1.193e-03
+..................................................  1250/3000  mean loss 1.194e-03
+..................................................  1300/3000  mean loss 1.189e-03
+..................................................  1350/3000  mean loss 1.187e-03
+..................................................  1400/3000  mean loss 1.189e-03
+..................................................  1450/3000  mean loss 1.186e-03
+..................................................  1500/3000  mean loss 1.181e-03
+..................................................  1550/3000  mean loss 1.190e-03
+..................................................  1600/3000  mean loss 1.180e-03
+..................................................  1650/3000  mean loss 1.188e-03
+..................................................  1700/3000  mean loss 1.181e-03
+..................................................  1750/3000  mean loss 1.181e-03
+..................................................  1800/3000  mean loss 1.182e-03
+..................................................  1850/3000  mean loss 1.181e-03
+..................................................  1900/3000  mean loss 1.175e-03
+..................................................  1950/3000  mean loss 1.180e-03
+..................................................  2000/3000  mean loss 1.179e-03
+..................................................  2050/3000  mean loss 1.183e-03
+..................................................  2100/3000  mean loss 1.181e-03
+..................................................  2150/3000  mean loss 1.180e-03
+..................................................  2200/3000  mean loss 1.173e-03
+..................................................  2250/3000  mean loss 1.176e-03
+..................................................  2300/3000  mean loss 1.180e-03
+..................................................  2350/3000  mean loss 1.173e-03
+..................................................  2400/3000  mean loss 1.180e-03
+..................................................  2450/3000  mean loss 1.172e-03
+..................................................  2500/3000  mean loss 1.170e-03
+..................................................  2550/3000  mean loss 1.179e-03
+..................................................  2600/3000  mean loss 1.174e-03
+..................................................  2650/3000  mean loss 1.177e-03
+..................................................  2700/3000  mean loss 1.170e-03
+..................................................  2750/3000  mean loss 1.176e-03
+..................................................  2800/3000  mean loss 1.173e-03
+..................................................  2850/3000  mean loss 1.175e-03
+..................................................  2900/3000  mean loss 1.176e-03
+..................................................  2950/3000  mean loss 1.172e-03
+..................................................  3000/3000  mean loss 1.165e-03
+    trained in 1.3 min; final loss 1.17e-03. With a noisy target the loss cannot fall below the
+        target's own noise variance (at most 9.77e-04), so it reads higher than the supervised loss
+        without meaning worse denoising.
+    denoiser  device  first [ms]  median [ms]  IQR [ms]  ms / Mpx
+    --------  ------  ----------  -----------  --------  --------
+    NLM       cpu            188          177         2       177
+    DnCNN     mps            290           65         9        65
+    N2N       mps             32           26         1        26
+    Per call on a 1.00 Mpx crop; median and IQR leave out the first call. Peak memory of the run:
+        3874 MB resident, 1160 MB on the mps device. Table: output/project2/partB/partB_runtime.csv
+
+  DELIVERABLE B -- denoising on held-out real pairs, per ISO (full frames)
+  ========================================================================
+    Display sRGB (Part A render without sharpening), peak 1, 8-px margin; raw = linear Bayer planes.
+    +/- combines the spread over 4 scored frames with the scene-sampling sd over 6 x 8 tiles. LPIPS:
+    lower is better, on tiles of at least 64 px (learned.lpips_slices).
+     ISO  method           raw PSNR     PSNR [dB]             SSIM            LPIPS
+    ----  -----------  ------------  ------------  ---------------  ---------------
+      64  noisy        56.33 ± 0.41  26.15 ± 0.16  0.8267 ± 0.0062  0.1006 ± 0.0056
+      64  NLM          56.49 ± 0.41  27.09 ± 0.20  0.8542 ± 0.0053  0.0912 ± 0.0073
+      64  DnCNN        56.44 ± 0.35  28.31 ± 0.20  0.8960 ± 0.0031  0.0676 ± 0.0026
+      64  N2N          57.74 ± 0.43  28.99 ± 0.22  0.9112 ± 0.0032  0.0676 ± 0.0030
+      64  DnCNN - NLM                +1.22 ± 0.04
+      64  N2N - DnCNN                +0.68 ± 0.04
+    ----  -----------  ------------  ------------  ---------------  ---------------
+      80  noisy        54.94 ± 0.64  26.90 ± 0.27  0.8464 ± 0.0071  0.0845 ± 0.0047
+      80  NLM          55.10 ± 0.65  27.64 ± 0.32  0.8685 ± 0.0065  0.0770 ± 0.0067
+      80  DnCNN        54.87 ± 0.49  28.75 ± 0.30  0.9044 ± 0.0044  0.0600 ± 0.0022
+      80  N2N          56.14 ± 0.62  29.49 ± 0.34  0.9182 ± 0.0046  0.0603 ± 0.0033
+      80  DnCNN - NLM                +1.11 ± 0.05
+      80  N2N - DnCNN                +0.74 ± 0.05
+    ----  -----------  ------------  ------------  ---------------  ---------------
+     200  noisy        48.17 ± 0.46  29.03 ± 0.23  0.8954 ± 0.0046  0.0528 ± 0.0029
+     200  NLM          48.27 ± 0.47  29.29 ± 0.24  0.9047 ± 0.0040  0.0489 ± 0.0035
+     200  DnCNN        47.90 ± 0.36  30.26 ± 0.25  0.9292 ± 0.0031  0.0414 ± 0.0015
+     200  N2N          49.06 ± 0.43  31.12 ± 0.28  0.9407 ± 0.0028  0.0391 ± 0.0019
+     200  DnCNN - NLM                +0.97 ± 0.05
+     200  N2N - DnCNN                +0.86 ± 0.04
+    ----  -----------  ------------  ------------  ---------------  ---------------
+    1000  noisy        42.45 ± 0.17  29.73 ± 0.06  0.9051 ± 0.0034  0.0495 ± 0.0029
+    1000  NLM          42.56 ± 0.18  29.95 ± 0.07  0.9128 ± 0.0025  0.0449 ± 0.0028
+    1000  DnCNN        41.96 ± 0.21  30.89 ± 0.10  0.9358 ± 0.0014  0.0373 ± 0.0012
+    1000  N2N          43.06 ± 0.25  31.75 ± 0.12  0.9462 ± 0.0013  0.0352 ± 0.0015
+    1000  DnCNN - NLM                +0.94 ± 0.06
+    1000  N2N - DnCNN                +0.87 ± 0.04
+    ----  -----------  ------------  ------------  ---------------  ---------------
+    2000  noisy        42.01 ± 0.30  29.27 ± 0.13  0.8979 ± 0.0038  0.0508 ± 0.0027
+    2000  NLM          42.12 ± 0.31  29.53 ± 0.14  0.9069 ± 0.0030  0.0474 ± 0.0039
+    2000  DnCNN        41.56 ± 0.28  30.42 ± 0.15  0.9300 ± 0.0019  0.0422 ± 0.0016
+    2000  N2N          42.74 ± 0.33  31.32 ± 0.18  0.9412 ± 0.0019  0.0395 ± 0.0019
+    2000  DnCNN - NLM                +0.89 ± 0.05
+    2000  N2N - DnCNN                +0.90 ± 0.04
+    Training noise levels: ISO 200, 1000, 2000. Detail verdicts of the DnCNN (high-pass energy of
+        the output vs. the truth, learned.detail_verdict; fabricated, erased or faithful): ISO 64
+        faithful x4; ISO 80 faithful x4; ISO 200 faithful x4; ISO 1000 faithful x4; ISO 2000
+        faithful x4. All methods' verdicts are in partB_summary.csv.
+    LaTeX: output/project2/partB/partB_denoise.txt; tables (CSV): output/project2/partB/partB_scores.csv, partB_summary.csv
+    crop where the DnCNN loses: output/project2/partB/partB_crop_dncnn_loses.png; detail faithful (high-pass energy x0.88 of the truth's, correlation 0.92)
+    crop where the DnCNN wins: output/project2/partB/partB_crop_dncnn_wins.png; detail faithful (high-pass energy x0.87 of the truth's, correlation 0.88)
+
+Wrote 40 entries to results2.json
+results2.json: 60 of 60 entries complete (100%), 0 still open:

@@ -78,22 +78,24 @@ class SmallDnCNN(nn.Module):
     Parameters
     ----------
     depth : number of convolution layers (>= 2). channels : width of the hidden layers.
+    c_io : input and output channels: 1 for a gray image (HW7), 4 for the R, G1, G2, B Bayer
+        planes of Project 2 Part B (one network sees all four colors, as the NLM does).
     """
 
-    def __init__(self, depth=10, channels=48):
+    def __init__(self, depth=10, channels=48, c_io=1):
         super().__init__()
-        layers = [nn.Conv2d(1, channels, 3, padding=1), nn.ReLU()]
+        layers = [nn.Conv2d(c_io, channels, 3, padding=1), nn.ReLU()]
         for _ in range(depth - 2):
             layers += [nn.Conv2d(channels, channels, 3, padding=1), nn.ReLU()]
-        layers += [nn.Conv2d(channels, 1, 3, padding=1)]
+        layers += [nn.Conv2d(channels, c_io, 3, padding=1)]
         self.body = nn.Sequential(*layers)
 
     def forward(self, y):
-        """y: (B, 1, H, W) noisy images -> (B, 1, H, W) estimate of the clean images, y - body(y)."""
+        """y: (B, c_io, H, W) noisy images -> (B, c_io, H, W) estimate of the clean images, y - body(y)."""
         return y - self.body(y)                 # residual: subtract the predicted noise
 
 
-def build_denoiser(depth, channels, seed):
+def build_denoiser(depth, channels, seed, c_io=1):
     """A freshly initialized SmallDnCNN with reproducible starting weights.
 
     Seeds PyTorch's generator first, so the same (depth, channels, seed) always starts from the same
@@ -101,7 +103,7 @@ def build_denoiser(depth, channels, seed):
     training run; never continue from an earlier run's weights.
     """
     torch.manual_seed(seed)
-    return SmallDnCNN(depth=depth, channels=channels)
+    return SmallDnCNN(depth=depth, channels=channels, c_io=c_io)
 
 
 def pick_device():
@@ -192,7 +194,7 @@ def sample_patch_pairs(noisy, target, n, size, rng, col_limit=None):
 
 
 def train_denoiser(net, noisy, target, steps, batch, patch, rng, col_limit=None, lr=1e-3, device="cpu",
-                   progress=None):
+                   progress=None, sampler=None):
     """Train `net`: input a noisy patch, target the patch of `target`, mean squared error, Adam.
 
     With target = the clean image this is the ordinary way. With target = a SECOND, independently noisy copy
@@ -220,24 +222,32 @@ def train_denoiser(net, noisy, target, steps, batch, patch, rng, col_limit=None,
     lr : Adam learning rate. device : 'cpu', 'cuda' or 'mps'.
     progress : optional callback progress(step, loss) called after every step (step counts from 1),
         e.g. report.progress_dots(steps), so a long run shows that it is alive.
+    sampler : optional callable sampler(rng, batch, patch) -> (x, y), target and noisy patches as
+        float32 (batch, C, patch, patch). Replaces sample_patch_pairs (noisy and target are then
+        ignored): Project 2 Part B draws fresh synthetic noise for every batch.
 
     Returns
     -------
-    dict with 'losses' ((steps,) array, one mean squared error per step), 'seconds', 'device', 'lr'.
+    dict with 'losses' ((steps,) array, one mean squared error per step), 'seconds' (wall time,
+    progress output included), 'progress_seconds' (the part spent in `progress`), 'device', 'lr'.
     """
     net.to(device).train()
     optimizer = torch.optim.Adam(net.parameters(), lr=lr)
-    losses, start = np.empty(steps), time.time()
+    losses, start, printing = np.empty(steps), time.time(), 0.0
     for step in range(steps):
-        x, y = sample_patch_pairs(noisy, target, batch, patch, rng, col_limit)
+        x, y = sampler(rng, batch, patch) if sampler is not None else \
+            sample_patch_pairs(noisy, target, batch, patch, rng, col_limit)
         loss = F.mse_loss(net(torch.from_numpy(y).to(device)), torch.from_numpy(x).to(device))
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
         losses[step] = loss.item()
         if progress is not None:
+            t0 = time.time()                           # the progress dots are timed apart from training
             progress(step + 1, losses[step])
-    return {"losses": losses, "seconds": time.time() - start, "device": str(device), "lr": lr}
+            printing += time.time() - t0
+    return {"losses": losses, "seconds": time.time() - start, "progress_seconds": printing,
+            "device": str(device), "lr": lr}
 
 
 def denoise_image(net, image, device="cpu"):

@@ -1,8 +1,11 @@
 """Tests for my_library/demosaic.py.  Run with:  uv run pytest tests -q"""
 import numpy as np
 import pytest
+from scipy.ndimage import correlate
 
 import my_library.demosaic as dm
+import my_library.latex_formatter as lf
+import psu_imaging as psu
 
 
 def bilinear_loop(mosaic):
@@ -78,7 +81,6 @@ def test_cfa_offset_table():
 
 
 # ---------------------------- MHC ----------------------------
-from scipy.ndimage import correlate
 
 # The eight full kernels as printed in Malvar, He & Cutler (2004), x 1/8.
 _G_AT_RB = np.array([[0, 0, -1, 0, 0], [0, 0, 2, 0, 0], [-1, 2, 4, 2, -1],
@@ -164,7 +166,6 @@ def test_full_kernels_match_paper_and_rotation():
 
 
 def test_latex_numbers_are_exact():
-    import my_library.latex_formatter as lf
     assert [lf.latex_number(v) for v in (4, -1, 0, 0.5, -1.5)] == \
         ["4", "-1", "0", r"\tfrac{1}{2}", r"-\tfrac{3}{2}"]
 
@@ -226,7 +227,6 @@ def test_measured_site_check_detects_a_change():
 
 
 def test_latex_sci_and_table_alignment():
-    import my_library.latex_formatter as lf
     assert lf.latex_sci(0) == "0"
     assert lf.latex_sci(5.551e-17) == r"$5.55 \times 10^{-17}$"
     t = lf.generate_table([["a"], ["1"]], ["x", "y"], VERBOSE=False, align="lr")
@@ -248,7 +248,6 @@ def test_psnr_known_values_and_margin():
 
 def test_psnr_matches_lecture_helper_on_in_range_data():
     """Agrees with psu.psnr (Prof. McNames) when nothing needs clipping."""
-    import psu_imaging as psu
     rng = np.random.default_rng(14)
     a, b = rng.random((20, 20, 3)), rng.random((20, 20, 3))
     assert np.isclose(dm.psnr(a, b), psu.psnr(a, b))

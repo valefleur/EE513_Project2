@@ -9,6 +9,7 @@ Stands alone from Project 2 but calls the same my_library functions the pipeline
 Methods for problems 1-3 (green sites, phase-correlation alignment, averaging) are specified
 by Professor James McNames' EE 513 HW7 assignment; see my_library/burst.py for per-function
 attribution. Notebook code from his Lecture 11/12 demos is credited where it is used.
+The item text that opens each problem's docstring paraphrases or quotes the HW7 assignment.
 """
 import argparse
 import os

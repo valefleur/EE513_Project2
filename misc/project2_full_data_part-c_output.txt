@@ -1,0 +1,89 @@
+data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+output: output/project2; results: results2.json
+
+=================== part_c (full data) ===================
+  [Part C] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+
+  PART C -- deployment: the learned stage through ONNX (full frames)
+  ==================================================================
+    exported output/project2/partC/partC_dncnn_bayer_vst.onnx: opset 20, 12 nodes, 172 KB, input [1,
+        4, 'height', 'width']; max |onnxruntime - PyTorch| = 2.4e-07 on a 256 x 256 crop (float32's
+        own rounding there: 2.4e-07)
+    engine       device  mean [ms]  sd [ms]  first [ms]  runs
+    -----------  ------  ---------  -------  ----------  ----
+    onnxruntime  cpu        1032.2     63.3      1379.9    10
+    onnxruntime  coreml      391.2     88.5      1381.9    10
+    pytorch      mps         188.3      2.5      1094.8    10
+    Input: 4 Bayer planes of 2015 x 1511 (a 4030 x 3022 px frame, APC_0689); first run discarded.
+        CPU: Apple M1, 8 logical cores, onnxruntime 1.31.1.
+
+  PART C -- 19 detector scene(s), DnCNN (Part B) in my pipeline, threshold 0.5 (full frames)
+  ==========================================================================================
+    APC_0689: cached (--recompute to redo)
+    APC_0690: cached (--recompute to redo)
+    APC_0846: cached (--recompute to redo)
+    APC_0853: cached (--recompute to redo)
+    APC_0854: cached (--recompute to redo)
+    APC_0856: cached (--recompute to redo)
+    APC_0857: cached (--recompute to redo)
+    APC_0865: cached (--recompute to redo)
+    APC_0867: cached (--recompute to redo)
+    APC_0872: cached (--recompute to redo)
+    APC_0873: cached (--recompute to redo)
+    APC_0875: cached (--recompute to redo)
+    APC_0885: cached (--recompute to redo)
+    APC_0888: cached (--recompute to redo)
+    APC_0894: cached (--recompute to redo)
+    APC_0895: cached (--recompute to redo)
+    APC_0897: cached (--recompute to redo)
+    APC_0898: cached (--recompute to redo)
+    APC_0901: cached (--recompute to redo)
+
+  DELIVERABLE C -- end-to-end time of my pipeline, 19 full frame(s) (full frames)
+  ===============================================================================
+    stage     mean [s]  share
+    --------  --------  -----
+    demosaic      1.32    49%
+    tone          0.65    24%
+    denoise       0.36    13%
+    sharpen       0.20     7%
+    color         0.10     4%
+    black         0.03     1%
+    wb            0.02     1%
+    shading       0.02     1%
+    defects       0.00     0%
+    total         2.71   100%
+    Per 12 MP frame, DnCNN (Part B); total 2.71 ± 0.22 s (sd over frames). Slowest stage: demosaic
+        (49%). The phone does this in a few milliseconds on dedicated ISP hardware.
+
+  DELIVERABLE C -- detector on 19 scene(s), torchvision fasterrcnn_resnet50_fpn_v2 (full frames)
+  ==============================================================================================
+    version          detections  mean confidence  agrees w/ phone  labels found
+    ---------------  ----------  ---------------  ---------------  ------------
+    phone JPEG               99    0.854 ± 0.024                    0.76 ± 0.09
+    my ISP                   79    0.851 ± 0.025    0.723 ± 0.058   0.74 ± 0.09
+    raw minimal              46    0.843 ± 0.034    0.468 ± 0.087   0.52 ± 0.11
+    no sharpening            76    0.850 ± 0.024    0.727 ± 0.057   0.74 ± 0.09
+    no tone curve            61    0.843 ± 0.032    0.668 ± 0.067   0.72 ± 0.10
+    no color matrix          77    0.871 ± 0.024    0.773 ± 0.052   0.74 ± 0.09
+    no denoising             81    0.826 ± 0.022    0.684 ± 0.062   0.74 ± 0.09
+    Threshold 0.5. Agreement with the phone JPEG: 2 x matches / (n_mine + n_phone), a match being
+        the same class with IoU > 0.5, mean ± se over scenes. Labels found: share of the scene's
+        hand-labeled COCO classes detected. Mean confidence: mean of per-scene means of the
+        detections above the threshold, se over scenes; a version that finds only easy objects
+        scores high, so it does not rank the versions.
+    stage removed    agreement: with - w/o  verdict  labels: with - w/o  verdict
+    ---------------  ---------------------  -------  ------------------  -------
+    sharpening              -0.003 ± 0.006  neutral         0.00 ± 0.00  neutral
+    sRGB tone curve          0.055 ± 0.060  neutral         0.02 ± 0.06  neutral
+    color matrix            -0.049 ± 0.044  neutral         0.00 ± 0.03  neutral
+    denoising                0.039 ± 0.038  neutral         0.00 ± 0.00  neutral
+    Paired over scenes: my ISP minus my ISP without that stage (the tone curve's removal keeps the
+        exposure). helps / hurts: the difference is more than 2 se from 0; otherwise neutral (n/a
+        below 2 scenes).
+    LaTeX: output/project2/partC/partC_detector.txt
+    tables (CSV): partC_detector_summary.csv, partC_stage_effects.csv, partC_per_scene.csv, partC_detections.csv
+    figures: output/project2/partC/partC_detections.png ... partC_detections_7.png (7 pages, every scene)
+
+Wrote 20 entries to results2.json
+results2.json: 60 of 60 entries complete (100%), 0 still open:

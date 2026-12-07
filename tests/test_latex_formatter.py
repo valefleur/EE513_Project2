@@ -6,6 +6,7 @@ The pdflatex tests are skipped when pdflatex is not installed.
 import shutil
 import subprocess
 
+import textwrap
 import pytest
 
 import my_library.latex_formatter as lf
@@ -92,7 +93,6 @@ def test_wide_table_is_shrunk_to_fit_a_letter_page_and_narrow_table_is_not(tmp_p
 @needs_latex
 def test_problem2_shift_table_layout_fits_letter_page(tmp_path):
     """The exact layout hw7 prints (long caption, math cells) on a letter page."""
-    import textwrap
     caption = (r"Shift of frames 1--19 relative to frame 0 from \texttt{cv2.phaseCorrelate} on the full green "
                r"plane and on its DFT-safe center crop. The $\pm$ is the disagreement of scikit-image and ECC "
                "with cv2 (median over frames for the median; at that frame for the largest).")

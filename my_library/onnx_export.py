@@ -28,6 +28,17 @@ except ImportError:                      # reported by _require() when ONNX is a
 INPUT_NAME, OUTPUT_NAME = "noisy", "denoised"
 
 
+def in_channels(net):
+    """Input channels of a SmallDnCNN-style network: those of its first convolution (1 for HW7, 4 for Part B)."""
+    return next(m for m in net.modules() if isinstance(m, torch.nn.Conv2d)).in_channels
+
+
+def _batch(image):
+    """(H, W) -> (1, 1, H, W); (C, H, W) -> (1, C, H, W); float32 and contiguous."""
+    x = np.ascontiguousarray(image, np.float32)
+    return x[None, None] if x.ndim == 2 else x[None]
+
+
 def _require():
     if onnx is None or ort is None:
         raise ImportError("onnx and onnxruntime are needed here: run `uv sync --group learning` "
@@ -39,7 +50,8 @@ def export_denoiser(net, path, example_hw=(64, 64)):
 
     Uses torch.onnx.export(..., dynamo=True): PyTorch traces the network with torch.export, translates the
     graph to ONNX operators, and optimizes it. The input dimensions 2 (height) and 3 (width) are marked
-    dynamic (1 to 16384), so the file accepts any image size; the batch size and the one channel stay fixed.
+    dynamic (1 to 16384), so the file accepts any image size; the batch size and the channel count (that of
+    the network's first convolution: 1 in HW7, 4 Bayer planes in Project 2 Part C) stay fixed.
     The weights are saved INSIDE the .onnx file (external_data=False): by default the exporter writes them
     to a second file, name.onnx.data, and a copied .onnx would then fail to load. The network is exported
     on the CPU from a copy, so the caller's network (possibly on a GPU) is untouched.
@@ -60,7 +72,7 @@ def export_denoiser(net, path, example_hw=(64, 64)):
     log = io.StringIO()                                                  # the exporter is chatty; keep its log
     try:
         with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
-            program = torch.onnx.export(cpu_net, (torch.rand(1, 1, *example_hw),), dynamo=True,
+            program = torch.onnx.export(cpu_net, (torch.rand(1, in_channels(cpu_net), *example_hw),), dynamo=True,
                                         input_names=[INPUT_NAME], output_names=[OUTPUT_NAME],
                                         dynamic_shapes={arg: {2: height, 3: width}})
     except Exception as err:
@@ -87,18 +99,24 @@ def describe_onnx(path):
             "output": (model.graph.output[0].name, shape(model.graph.output[0])), "external_files": external}
 
 
-def load_session(path, threads=0):
-    """Open an ONNX file in onnxruntime on the CPU. threads = 0 lets onnxruntime pick (usually every core)."""
+def load_session(path, threads=0, providers=("CPUExecutionProvider",)):
+    """Open an ONNX file in onnxruntime. threads = 0 lets onnxruntime pick (usually every core).
+
+    providers: execution providers in order of preference; the default is the CPU only. On a Mac,
+    ("CoreMLExecutionProvider", "CPUExecutionProvider") hands what Core ML supports to the GPU / Neural
+    Engine and the rest to the CPU (session.get_providers() says what was actually used).
+    """
     _require()
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads
-    return ort.InferenceSession(path, sess_options=options, providers=["CPUExecutionProvider"])
+    return ort.InferenceSession(path, sess_options=options, providers=list(providers))
 
 
 def run_onnx(session, image):
-    """Run a 2-D float image through an onnxruntime session built from export_denoiser; returns a 2-D float32 array."""
-    x = np.ascontiguousarray(image, np.float32)[None, None]
-    return session.run([OUTPUT_NAME], {INPUT_NAME: x})[0][0, 0]
+    """Run a float image, (H, W) or (C, H, W), through an onnxruntime session built from export_denoiser;
+    returns float32 of the same shape."""
+    out = session.run([OUTPUT_NAME], {INPUT_NAME: _batch(image)})[0][0]
+    return out[0] if np.ndim(image) == 2 else out
 
 
 def compare_with_pytorch(net, session, image):
@@ -115,12 +133,13 @@ def compare_with_pytorch(net, session, image):
     Returns dict (all floats): ort_vs_torch32, torch32_vs_torch64, ort_vs_torch64, out_max (largest |output|),
     eps_scale (float32 epsilon times out_max).
     """
-    x = torch.from_numpy(np.ascontiguousarray(image, np.float32))[None, None]
+    x = torch.from_numpy(_batch(image))
     net32 = copy.deepcopy(net).cpu().float().eval()
     net64 = copy.deepcopy(net).cpu().double().eval()
+    pick = (lambda y: y[0, 0]) if np.ndim(image) == 2 else (lambda y: y[0])
     with torch.no_grad():
-        y32 = net32(x)[0, 0].numpy()
-        y64 = net64(x.double())[0, 0].numpy()
+        y32 = pick(net32(x)).numpy()
+        y64 = pick(net64(x.double())).numpy()
     y_ort = run_onnx(session, image)
     out_max = float(np.abs(y32).max())
     return {"ort_vs_torch32": float(np.abs(y_ort - y32).max()), "torch32_vs_torch64": float(np.abs(y32 - y64).max()),
@@ -136,8 +155,7 @@ def time_session(session, image, runs=10, warmup=1):
 
     Returns (seconds, warmup_seconds): arrays of shape (runs,) and (warmup,).
     """
-    x = np.ascontiguousarray(image, np.float32)[None, None]
-    feed = {INPUT_NAME: x}
+    feed = {INPUT_NAME: _batch(image)}
 
     def one():
         start = time.perf_counter()
@@ -146,6 +164,42 @@ def time_session(session, image, runs=10, warmup=1):
 
     warm = np.array([one() for _ in range(warmup)])
     return np.array([one() for _ in range(runs)]), warm
+
+
+def time_torch(net, image, device, runs=10, warmup=1):
+    """Time `runs` forward passes of the PyTorch network on `device` ("cpu", "mps" or "cuda") after `warmup`.
+
+    The GPU path for Part C: onnxruntime has no Apple-GPU provider of its own, so the GPU latency is the
+    same trained network run by PyTorch on MPS (or CUDA). GPUs run asynchronously, so each pass is
+    bracketed by a synchronize: without it the timer would stop when the work is queued, not when it is
+    done. The input is moved to the device once, outside the timing (as a deployed stage keeps its
+    buffers on the GPU); the copy back is not timed either.
+
+    Returns (seconds, warmup_seconds): arrays of shape (runs,) and (warmup,).
+    """
+    sync = {"mps": lambda: torch.mps.synchronize(), "cuda": lambda: torch.cuda.synchronize()}.get(str(device), lambda: None)
+    model = copy.deepcopy(net).to(device).eval()
+    x = torch.from_numpy(_batch(image)).to(device)
+
+    def one():
+        sync()
+        start = time.perf_counter()
+        with torch.no_grad():
+            model(x)
+        sync()
+        return time.perf_counter() - start
+
+    warm = np.array([one() for _ in range(warmup)])
+    return np.array([one() for _ in range(runs)]), warm
+
+
+def gpu_name(device):
+    """A readable name for the PyTorch device used for GPU timing, or None for the CPU."""
+    if device == "cuda":
+        return torch.cuda.get_device_name(0)
+    if device == "mps":
+        return f"Apple GPU via PyTorch MPS ({_cpu_model()})"
+    return None
 
 
 def _cpu_model():

@@ -1,0 +1,713 @@
+uv run hw7.py
+
+*~*~*~*~*~*~*~*~*~*~ Problem 1 ~*~*~*~*~*~*~*~*~*~*
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+Burst folder: images/iPhone16/Lightroom/Project2/Still-Life/stable/set3_ISO2000
+    ISO                                  2000
+    Bayer pattern (CFA)                  BGGR
+    black level (measured, Project 1)  527.45  DN
+    saturation (measured, Project 1)     4095  DN
+
+  DELIVERABLE 01 -- frames and single-green-plane image
+  =====================================================
+    frames in the burst                             20
+    height of one green-plane image               1512  rows
+    width of one green-plane image                2016  columns
+    pixels in one green-plane image          3,048,192  (1/4 of the mosaic's 12,192,768)
+    raw mosaic (height x width)            3024 x 4032  pixels
+    value range after normalization  -0.0069 to 1.0000  (0 = black, 1 = saturation)
+
+*~*~*~*~*~*~*~*~*~*~ Problem 2 ~*~*~*~*~*~*~*~*~*~*
+Shift of each frame relative to frame 0, in pixels (+dx = content moved right, +dy = content moved
+down). cv2 is the assignment's method (DFT-safe crop); scikit-image and ECC are independent cross-
+checks.
+  frame  cv2 dx  cv2 dy   sk dx   sk dy  ECC dx  ECC dy  |cv2|  spread   peak
+  -----  ------  ------  ------  ------  ------  ------  -----  ------  -----
+      1  +0.026  -0.004  +0.020  +0.000  +0.043  -0.008  0.026   0.018  0.985
+      2  +0.013  -0.008  +0.010  -0.010  +0.028  -0.013  0.015   0.016  0.985
+      3  -0.025  -0.028  -0.020  -0.020  -0.033  -0.048  0.037   0.021  0.983
+      4  +0.022  -0.028  +0.020  -0.020  +0.038  -0.046  0.035   0.024  0.983
+      5  +0.012  -0.028  +0.010  -0.020  +0.026  -0.048  0.031   0.025  0.984
+      6  -0.025  -0.040  -0.020  -0.030  -0.031  -0.068  0.047   0.028  0.982
+      7  -0.026  -0.052  -0.020  -0.040  -0.035  -0.081  0.058   0.030  0.981
+      8  -0.002  -0.039  +0.000  -0.030  +0.004  -0.064  0.039   0.026  0.983
+      9  -0.038  -0.090  -0.030  -0.070  -0.051  -0.135  0.098   0.047  0.979
+     10  -0.008  -0.087  -0.010  -0.070  -0.009  -0.134  0.087   0.047  0.979
+     11  -0.025  -0.047  -0.020  -0.030  -0.030  -0.074  0.053   0.028  0.982
+     12  -0.014  -0.110  -0.010  -0.090  -0.014  -0.166  0.111   0.055  0.978
+     13  -0.032  -0.048  -0.020  -0.030  -0.040  -0.073  0.058   0.027  0.982
+     14  -0.036  -0.068  -0.030  -0.050  -0.045  -0.105  0.077   0.038  0.980
+     15  -0.005  -0.079  +0.000  -0.060  -0.003  -0.124  0.079   0.045  0.980
+     16  -0.053  -0.072  -0.040  -0.050  -0.074  -0.110  0.090   0.043  0.980
+     17  -0.063  -0.124  -0.050  -0.100  -0.087  -0.180  0.140   0.061  0.976
+     18  -0.024  -0.115  -0.020  -0.090  -0.026  -0.170  0.118   0.055  0.977
+     19  -0.023  -0.096  -0.020  -0.070  -0.028  -0.141  0.098   0.046  0.978
+  Units: px. |cv2| = length of cv2's shift; spread = largest disagreement of scikit-image or ECC
+  from cv2; peak = cv2 correlation peak (unitless).
+
+  CHECK 02a -- do three independent estimators agree?
+  ===================================================
+    estimator pair       median |difference| [px]  largest |difference| [px]
+    -------------------  ------------------------  -------------------------
+    cv2 vs scikit-image                     0.018                      0.028
+    cv2 vs ECC                              0.030                      0.061
+    scikit-image vs ECC                     0.048                      0.088
+
+    estimator            median |shift| ± half-IQR over frames [px]
+    -------------------  ------------------------------------------
+    cv2 (DFT-safe crop)                               0.058 ± 0.028
+    scikit-image                                      0.045 ± 0.021
+    ECC                                               0.088 ± 0.039
+
+  CHECK 02b -- which shifts line the frames up best?
+  ==================================================
+  Score = RMS difference to frame 0 after undoing the shifts, on Gaussian-smoothed images (linear
+  light, 0-1 scale). Lower is better; the ± is half the interquartile range over frames. 'Biased' =
+  cv2 on the full frame without the DFT-safe crop.
+    shifts from               interpolation  RMS difference ± spread  vs. unaligned
+    ------------------------  -------------  -----------------------  -------------
+    no alignment              -                    0.00140 ± 0.00023          1.000
+    cv2, full frame (biased)  linear               0.00382 ± 0.00006          2.736
+    cv2, full frame (biased)  cubic                0.00386 ± 0.00007          2.760
+    cv2, full frame (biased)  lanczos4             0.00383 ± 0.00007          2.739
+    ------------------------  -------------  -----------------------  -------------
+    cv2, DFT-safe crop        linear               0.00128 ± 0.00014          0.915
+    cv2, DFT-safe crop        cubic                0.00124 ± 0.00012          0.889
+    cv2, DFT-safe crop        lanczos4             0.00126 ± 0.00012          0.899
+    ------------------------  -------------  -----------------------  -------------
+    scikit-image              linear               0.00130 ± 0.00015          0.933
+    scikit-image              cubic                0.00127 ± 0.00013          0.905
+    scikit-image              lanczos4             0.00129 ± 0.00015          0.921
+    ------------------------  -------------  -----------------------  -------------
+    ECC                       linear               0.00127 ± 0.00013          0.909
+    ECC                       cubic                0.00128 ± 0.00013          0.913
+    ECC                       lanczos4             0.00124 ± 0.00012          0.889
+
+  CHECK 02c -- cv2's odd-padded-size bias on this burst
+  =====================================================
+    method                               median dx ± half-IQR [px]  median dy ± half-IQR [px]
+    -----------------------------------  -------------------------  -------------------------
+    cv2, full frame (pads to odd width)             +0.477 ± 0.013             -0.052 ± 0.028
+    cv2, DFT-safe crop                              -0.024 ± 0.013             -0.052 ± 0.027
+    scikit-image                                    -0.020 ± 0.010             -0.040 ± 0.023
+    ECC                                             -0.028 ± 0.019             -0.081 ± 0.039
+  On the full frame cv2's dx is +0.501 px away from its own DFT-safe-crop dx; a difference near +0.5
+  px is cv2's odd-padding bias (the green plane's width of 2016 pixels pads to 2025), not motion.
+
+  DELIVERABLE 02 -- shift of frames 1..19 relative to frame 0
+  ===========================================================
+    median shift                  0.058 ± 0.030  px
+    largest shift                 0.140 ± 0.061  px (frame 17)
+    weakest cv2 correlation peak          0.976  (median 0.981, unitless)
+  Shift = length sqrt(dx^2 + dy^2) of cv2's estimate on the DFT-safe crop. ± = disagreement of
+  scikit-image and ECC with cv2 (median over frames for the median; at that frame for the largest).
+  It is an estimator spread, not a statistical error bar.
+
+  LaTeX table needs \usepackage{graphicx}; saved to output/hw7/p02_shift_table.tex
+
+*~*~*~*~*~*~*~*~*~*~ Problem 3 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 03a -- noise left after averaging, in the detail crop
+  ===========================================================
+    quantity (linear light, 0-1)             value ± stat. [unitless]
+    ---------------------------------------  ------------------------
+    std of (frame 0 - average)                      0.01094 ± 0.00003
+    predicted: temporal std x sqrt(1 - 1/N)         0.00828 ± 0.00002
+    measured / predicted                                         1.32
+  Temporal std = mean over crop pixels of the std across the 20 raw frames. ± counts only the 65536
+  crop pixels (assumes independent pixels). A ratio above 1 means frame 0 differs from the average
+  by more than noise (e.g. frame 0 is the only unwarped frame, and this crop was chosen for fine
+  detail).
+
+  CHECK 03b -- does averaging behave like independent noise?
+  ==========================================================
+    split of the burst into two halves  measured / predicted variance ± stat.
+    ----------------------------------  -------------------------------------
+    even frames vs odd frames                                     0.88 ± 0.00
+    first half vs second half                                     2.14 ± 0.00
+  1.00 = pure independent noise. The ± counts only image pixels, so it is tiny; the real uncertainty
+  is systematic. The first half differs from the second more than noise explains (the first/second
+  ratio is well above even/odd), so something changed during the burst. Not investigated further;
+  cite it in the write-up.
+
+  CHECK 03c -- mean level of each frame relative to frame 0 (1.0000 = same brightness)
+  ====================================================================================
+    frame       0       1       2       3       4       5       6       7       8       9
+           1.0000  0.9993  0.9990  0.9987  0.9980  0.9973  0.9970  0.9960  0.9955  0.9952
+    frame      10      11      12      13      14      15      16      17      18      19
+           0.9948  0.9950  0.9960  0.9964  0.9965  0.9972  0.9976  0.9966  0.9959  0.9961
+    lowest                                 0.9948
+    highest                                1.0000
+    linear trend over the burst  -0.0029 ± 0.0009  (fraction; ± from straight-line fit scatter)
+
+  DELIVERABLE 03 -- frame vs average figures
+  ==========================================
+    figure 1 (frame vs average)               output/hw7/p03_frame_vs_average.png
+    figure 2 (DFT-safe vs full-frame crop)    output/hw7/p03_dft_safe_crop_comparison.png
+
+    crop (rows, columns)                     728:984, 807:1063  green-plane pixels
+    display window                            0.0096 to 0.5532  linear light (gamma 2.2)
+    frames averaged                                         20
+    RMS difference between the two averages            0.03205  linear light, in the crop
+    figure 2 difference-panel scale                 +/-0.14313  linear light
+
+*~*~*~*~*~*~*~*~*~*~ Problem 4 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 04a -- standard deviation vs MAD estimate of the noise sigma
+  ==================================================================
+  The standard deviation squares every deviation, so it is built around the mean and a few large
+  differences dominate it. The MAD is built around the median and ignores the few large
+  differences.For Gaussian noise the two agree (std / MAD = 1.00); a bigger ratio means some
+  differences are much larger than the rest. Values are the median over 10 disjoint frame pairs
+  (0&1, 2&3, ...), so the pairs have independent noise; ± is half the interquartile range over
+  pairs. DN = digital numbers. Pixels where either frame is above 0.98 (clipped) are excluded.
+    frames     region                      pixels  std sigma [DN]  MAD sigma [DN]    std / MAD
+    ---------  -----------------------  ---------  --------------  --------------  -----------
+    aligned    all valid pixels         3,034,096    19.50 ± 0.48    15.53 ± 0.32  1.24 ± 0.01
+    aligned    detail crop (problem 3)     65,536    29.89 ± 1.55    21.81 ± 0.89  1.33 ± 0.05
+    ---------  -----------------------  ---------  --------------  --------------  -----------
+    unaligned  all valid pixels         3,034,096    21.33 ± 0.46    16.77 ± 0.00  1.26 ± 0.02
+
+  CHECK 04b -- cross-check against Problem 3 (detail crop only)
+  =============================================================
+    quantity                                                   value [DN]
+    -------------------------------------------------------  ------------
+    temporal std across frames (re-reported from CHECK 03a)         30.30
+    pair-difference std sigma, aligned (this problem)        29.89 ± 1.55
+    pair-difference MAD sigma, aligned (this problem)        21.81 ± 0.89
+  The first two are both standard deviations of the same noise in the same pixels, so they should
+  agree; the temporal std also contains any frame-to-frame brightness drift.
+
+  DELIVERABLE 04 -- noise sigma from the difference of two aligned frames
+  =======================================================================
+    sigma from standard deviation  0.00547 ± 0.00013  linear light (0-1) = 19.50 ± 0.48 DN
+    sigma from MAD / 0.6745        0.00435 ± 0.00009  linear light (0-1) = 15.53 ± 0.32 DN
+    ratio std / MAD                      1.24 ± 0.01  (1.00 for Gaussian noise)
+    Region: all valid pixels, 10 disjoint aligned pairs; ± = half the interquartile range over pairs
+    (pair-to-pair spread, not a systematic uncertainty).
+    Draft sentence for the write-up (edit in your own words): The standard deviation is 1.24x the
+        MAD-based value because squaring lets a few large differences dominate it while the MAD
+        follows the typical difference; those large differences are most likely edges that are still
+        slightly misaligned, so most pixels line up well but some do not (unaligned pairs give a
+        ratio of 1.26).
+    Run with --deep-checks to see where the large differences are.
+
+*~*~*~*~*~*~*~*~*~*~ Problem 5 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 05a -- are the noisy copies what we meant to make?
+  ========================================================
+    quantity (linear light, 0-1)                      value  / expected
+    ----------------------------------------------  -------  ----------
+    expected: 4 x MAD sigma (problem 4)             0.01742       1.000
+    RMS of (copy A - burst average), from its PSNR  0.01741       1.000
+    RMS of (copy B - burst average), from its PSNR  0.01743       1.001
+    std of (A - B) / sqrt(2): problem 4's std       0.01743       1.001
+    MAD of (A - B) / sqrt(2) / 0.6745               0.01743       1.001
+  The last two rows apply problem 4's method to the synthetic pair: if the two noise draws are
+  independent they must recover the noise sigma we added (ratios near 1.000).
+
+  DELIVERABLE 05 -- PSNR of one noisy copy against the burst average (the clean image)
+  ====================================================================================
+    PSNR of noisy copy A                 35.182 ± 0.004  dB
+    PSNR of noisy copy B                 35.176 ± 0.004  dB
+    peak used                                       1.0  (full scale: black = 0, saturation = 1)
+    noise std added to each copy                0.01742  linear light = 62.1 DN
+    expected PSNR, 20 log10(peak / std)  35.181 ± 0.180  dB
+    The 'clean image' is the burst average of 20 frames (DFT-safe aligned): a reference, not truth.
+    Its own noise is about 3.5 DN (the aligned single-frame MAD sigma over sqrt(N)), small next to
+    the 62 DN we add. The first ± is the sampling error of a PSNR from 3,048,192 pixels; the ± on
+    the expected value comes from the pair-to-pair spread of the MAD estimate. Noise is unclipped
+    Gaussian; the two copies use independent draws (seed 513).
+    PSNR depends on the peak: with the brightest pixel of the burst average (0.976) as the peak
+    instead, the same copy scores 34.97 dB (PSNR shifts by 20 log10 of the peak ratio because the
+    error does not depend on the peak).
+
+*~*~*~*~*~*~*~*~*~*~ Problem 6 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 06a -- parameters of each convolution layer
+  =================================================
+    layer  maps in -> out  weight shape  weights  biases  counted  formula
+    -----  --------------  ------------  -------  ------  -------  -------
+        1  1 -> 32             32x1x3x3      288      32      320      320
+        2  32 -> 32           32x32x3x3    9,216      32    9,248    9,248
+        3  32 -> 32           32x32x3x3    9,216      32    9,248    9,248
+        4  32 -> 32           32x32x3x3    9,216      32    9,248    9,248
+        5  32 -> 32           32x32x3x3    9,216      32    9,248    9,248
+        6  32 -> 1             1x32x3x3      288       1      289      289
+    -----  --------------  ------------  -------  ------  -------  -------
+           total                          37,440     161   37,601   37,601
+  counted = PyTorch's own tally. formula = C_out (C_in k^2 + 1) with k = 3: each output map has one
+  3 x 3 kernel per input map plus one bias.
+
+  CHECK 06b -- where training will run
+  ====================================
+    PyTorch version            2.14.0
+    CUDA available              False
+    MPS (Apple GPU) available    True  (an M1 laptop should say True)
+    device chosen                 mps  (CUDA, then MPS, then CPU)
+
+  DELIVERABLE 06 -- parameters of the 6-layer, 32-channel denoiser
+  ================================================================
+    trainable parameters        37,601  (counted; closed form gives 37,601)
+    kernel and padding    3 x 3, pad 1  (pad = (k - 1) / 2 keeps the output the same size)
+    receptive field            13 x 13  pixels (each 3 x 3 layer adds 2)
+    Layers: 6 convolutions (1 -> 32, 4 of 32 -> 32, 32 -> 1), a ReLU after each except the last. The
+    output is the input minus the network's prediction of the noise (residual learning). Class from
+    Professor McNames' lecture 11 notebooks (SmallDnCNN, depth=6, channels=32).
+    Mermaid diagram of the network (also saved to output/hw7/p06_dncnn.md; paste it into a README or
+    Markdown report):
+
+*~*~*~*~*~*~*~*~*~*~ Problem 7 ~*~*~*~*~*~*~*~*~*~*
+  Training supervised, target = burst average of 20 frames, 800 steps on mps (one '.' per step; a
+  status line every 50 steps):
+..................................................  50/800  mean loss 4.198e-04
+..................................................  100/800  mean loss 2.781e-04
+..................................................  150/800  mean loss 1.579e-04
+..................................................  200/800  mean loss 1.214e-04
+..................................................  250/800  mean loss 1.161e-04
+..................................................  300/800  mean loss 1.119e-04
+..................................................  350/800  mean loss 1.099e-04
+..................................................  400/800  mean loss 1.065e-04
+..................................................  450/800  mean loss 1.038e-04
+..................................................  500/800  mean loss 1.031e-04
+..................................................  550/800  mean loss 1.033e-04
+..................................................  600/800  mean loss 1.030e-04
+..................................................  650/800  mean loss 1.010e-04
+..................................................  700/800  mean loss 1.043e-04
+..................................................  750/800  mean loss 1.044e-04
+..................................................  800/800  mean loss 9.896e-05
+
+  CHECK 07a -- what the loss did
+  ==============================
+    quantity                                         MSE  RMS [DN]  PSNR equiv. [dB]
+    -----------------------------------------  ---------  --------  ----------------
+    no denoising (measured)                    3.029e-04      62.1             35.19
+    loss, first 10 steps (untrained)           8.002e-04     100.9             30.97
+    loss, last 50 steps (trained)              9.896e-05      35.5             40.05
+    largest spike (loss / prior 25-step mean)      1.31x
+  MSE (the loss) = mean squared difference between the network's output and the burst average (the
+  clean image), in linear light where 1.0 = full scale. RMS = sqrt(MSE), a typical error size, here
+  in digital numbers (DN). PSNR equivalent = -10 log10(MSE), so higher is better. 'No denoising' is
+  the MSE of the noisy input itself, the loss of doing nothing; it equals the variance of the noise
+  we added.
+  A freshly initialized network adds its own random error, so its first losses sit above doing
+  nothing; the 25-step average first drops below it at step 68.
+  Each step's loss averages only 16 random patches, so single steps are jittery; the first and last
+  values above are averages.
+
+  CHECK 07b -- held-out right 30% of the frame (columns 1411-2015)
+  ================================================================
+    image                                                    MSE  PSNR vs burst average [dB]
+    -------------------------------  ---------------------------  --------------------------
+    noisy copy A (no denoising)                        3.040e-04                       35.17
+    denoised by the trained network                    7.313e-05                       41.36
+    improvement                      24% of the noise power left                       +6.19
+  Peak 1; no clipping of either image. These columns were never sampled for training, so the network
+  never saw their pixels or their noise values; it only saw noise from the same generator (same
+  Gaussian, same level). One run, one seed. This is a sanity check; the real test comes later, on
+  real held-out burst pairs and against the classical denoiser.
+  Held-out MSE 7.31e-05 vs training loss 9.90e-05: the held-out error is LOWER than the training
+  loss, so there is no sign of over-fitting (this region may simply have less fine detail).
+
+  DELIVERABLE 07 -- loss curve
+  ============================
+    loss curve                  output/hw7/p07_loss_curve.png
+    noisy/denoised/clean/diffs  output/hw7/p07_noisy_denoised_clean.png
+
+    steps, batch size                      800, 16  (64x64 patches, columns 0-1410)
+    optimizer                       Adam, lr 0.001  (fresh init, seed 513; 20 s on mps)
+    noise std in the training data         0.01742  linear light = 62.1 DN (4 x MAD)
+
+    The loss is the mean squared error (MSE) between the network's output and the burst average (the
+    clean image), in linear light where 1.0 = full scale; RMS = sqrt(MSE) is a typical error size.
+    loss, first 10 steps (untrained)  8.00e-04  MSE, RMS = 100.9 DN
+    loss, last 50 steps (trained)     9.90e-05  MSE, RMS = 35.5 DN
+    no denoising (measured)           3.03e-04  MSE, RMS = 62.1 DN
+    The noise we added has std 62.1 DN, and doing nothing leaves exactly that error. The trained
+    loss is 33% of it: 67% less noise power, 4.86 dB better.
+
+*~*~*~*~*~*~*~*~*~*~ Problem 8 ~*~*~*~*~*~*~*~*~*~*
+  Training self-supervised (Noise2Noise), target = noisy copy B, 800 steps on mps (one '.' per step;
+  a status line every 50 steps):
+..................................................  50/800  mean loss 7.242e-04
+..................................................  100/800  mean loss 5.852e-04
+..................................................  150/800  mean loss 4.665e-04
+..................................................  200/800  mean loss 4.266e-04
+..................................................  250/800  mean loss 4.216e-04
+..................................................  300/800  mean loss 4.183e-04
+..................................................  350/800  mean loss 4.167e-04
+..................................................  400/800  mean loss 4.128e-04
+..................................................  450/800  mean loss 4.100e-04
+..................................................  500/800  mean loss 4.091e-04
+..................................................  550/800  mean loss 4.087e-04
+..................................................  600/800  mean loss 4.088e-04
+..................................................  650/800  mean loss 4.072e-04
+..................................................  700/800  mean loss 4.096e-04
+..................................................  750/800  mean loss 4.095e-04
+..................................................  800/800  mean loss 4.045e-04
+
+  CHECK 08a -- what the self-supervised (Noise2Noise) loss did
+  ============================================================
+    quantity                                              MSE  RMS [DN]  PSNR equiv. [dB]
+    ----------------------------------------------  ---------  --------  ----------------
+    no denoising (noisy A vs noisy B, measured)     6.073e-04      87.9             32.17
+    loss, first 10 steps (untrained)                1.102e-03     118.5             29.58
+    loss, last 50 steps (trained)                   4.045e-04      71.7             33.93
+    floor: a perfect denoiser (target's own noise)  3.039e-04      62.2             35.17
+    largest spike (loss / prior 25-step mean)           1.08x
+  The target here is noisy, so the loss cannot fall below the target's own noise power (the floor,
+  about sigma^2), and doing nothing scores about twice that (input noise plus target noise).
+  Noise2Noise works because that noise is independent of the input's, so the best guess is still the
+  clean image. The part of the loss above the floor estimates the network's error against the burst
+  average: 1.01e-04 here, against 9.90e-05 for the supervised network of Problem 7 (a difference of
+  two noisy numbers, so only roughly comparable).
+
+  CHECK 08b -- both networks on the held-out right 30%, scored against the burst average
+  ======================================================================================
+    image                                                                 MSE  PSNR [dB]
+    --------------------------------------------------------------  ---------  ---------
+    noisy copy A (no denoising)                                     3.040e-04      35.17
+    Problem 7: supervised (target: burst average)                   7.313e-05      41.36
+    Problem 8: self-supervised (Noise2Noise); target: noisy copy B  7.352e-05      41.34
+    self-supervised minus supervised                                               -0.02
+  Scores are against the burst average, but the self-supervised network never saw it: its target was
+  noisy copy B, so no clean image is used in its training. One seed and one noise draw each, so a
+  small difference between the two networks is not evidence that either method is better; the seed-
+  to-seed spread was not measured.
+
+  DELIVERABLE 08 -- loss curve
+  ============================
+    loss curve                  output/hw7/p08_loss_curve.png
+    both denoisers + diffs      output/hw7/p08_supervised_vs_self_supervised.png
+
+    Identical to Problem 7 except the target: same starting weights (seed 513), same patch
+    positions, 800 steps of batch 16, Adam lr 0.001, 20 s on mps. Noise std 0.01742 = 62.1 DN.
+    loss, first 10 steps (untrained)   1.10e-03  MSE, RMS = 118.5 DN
+    loss, last 50 steps (trained)      4.04e-04  MSE, RMS = 71.7 DN
+    floor: the target's own noise      3.04e-04  MSE, RMS = 62.2 DN
+    no denoising (noisy A vs noisy B)  6.07e-04  MSE, RMS = 87.9 DN
+
+*~*~*~*~*~*~*~*~*~*~ Problem 9 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 09a -- the gap between the two settled losses
+  ===================================================
+    quantity                                       MSE (linear light)  sqrt(MSE) [DN]
+    --------------------------------------------  -------------------  --------------
+    supervised loss, last 50 steps                          9.896e-05            35.5
+    self-supervised loss, last 50 steps                     4.045e-04            71.7
+    measured gap (per-step, same patches)         3.055e-04 ± 3.1e-07            62.4
+    predicted gap: sigma^2 = (4 x MAD sigma)^2              3.033e-04            62.1
+    noise variance actually in copy B (measured)            3.039e-04            62.2
+    measured gap / predicted gap                                1.007
+  The last column is the square root, which turns each variance back into a noise std in DN: the gap
+  is the variance of noise with the same std we added. The predicted number is exact for this setup
+  (we chose sigma); the realized variance of copy B differs from it only by sampling error. Both
+  networks started from the same weights and saw the same patches, so each step's two losses pair
+  up.
+
+  DELIVERABLE 09 -- why the losses settle at different levels
+  ===========================================================
+    Draft sentence for the write-up (edit in your own words): The self-supervised loss settles
+        higher because its target is the burst average plus independent noise, so even a perfect
+        denoiser leaves an error equal to the target's noise variance sigma^2 that no network can
+        remove, while the supervised target carries no such noise; the gap should therefore equal
+        sigma^2.
+    predicted gap: sigma^2            3.033e-04  (noise std 0.01742 = 62.1 DN, squared)
+    measured gap            3.055e-04 ± 3.1e-07  (100.7% of predicted)
+    The measured gap agrees with the prediction to within 0.7%. Figure: output/hw7/p09_loss_gap.png
+    (the dashed curve, the self-supervised loss minus sigma^2, should sit on the supervised curve).
+
+*~*~*~*~*~*~*~*~*~*~ Problem 10 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 10a -- my PSNR function vs scikit-image on the held-out arrays
+  ====================================================================
+    image                                                mine [dB]  scikit-image [dB]  diff [dB]
+    ---------------------------------------------------  ---------  -----------------  ---------
+    noisy copy A (no denoising)                            35.1717            35.1717   +0.0e+00
+    supervised (target: burst average)                     41.3589            41.3589   +0.0e+00
+    self-supervised (Noise2Noise); target: noisy copy B    41.3362            41.3362   +0.0e+00
+  Both compute 10 log10(peak^2 / MSE) with no clipping; they should agree to rounding (peak 1).
+
+  DELIVERABLE 10 -- PSNR vs the burst average, held-out right 30%
+  ===============================================================
+    columns 1411-2015 of the green-plane image; burst average of 20 frames
+
+    noisy copy A (no denoising)                          35.172 ± 0.006  dB  (+0.00 vs noisy)
+    supervised (target: burst average)                   41.359 ± 0.006  dB  (+6.19 vs noisy)
+    self-supervised (Noise2Noise); target: noisy copy B  41.336 ± 0.006  dB  (+6.16 vs noisy)
+    Peak 1 (full scale: black = 0, saturation = 1), linear light, no clipping. ± is the sampling
+    error from 914,760 pixels; one seed and one noise draw per network, so run-to-run variation is
+    not included and a difference of -0.02 dB between the two networks is not by itself evidence
+    that either method is better.
+
+  LaTeX table for the write-up (needs \usepackage{graphicx}); saved to output/hw7/p10_psnr_table.tex
+
+*~*~*~*~*~*~*~*~*~*~ Problem 11 ~*~*~*~*~*~*~*~*~*~*
+  Training self-supervised (Noise2Noise), target = noisy copy B, seed 2026, 800 steps on mps (one
+  '.' per step; a status line every 50 steps):
+..................................................  50/800  mean loss 7.409e-04
+..................................................  100/800  mean loss 5.942e-04
+..................................................  150/800  mean loss 4.861e-04
+..................................................  200/800  mean loss 4.336e-04
+..................................................  250/800  mean loss 4.281e-04
+..................................................  300/800  mean loss 4.249e-04
+..................................................  350/800  mean loss 4.196e-04
+..................................................  400/800  mean loss 4.168e-04
+..................................................  450/800  mean loss 4.146e-04
+..................................................  500/800  mean loss 4.133e-04
+..................................................  550/800  mean loss 4.103e-04
+..................................................  600/800  mean loss 4.090e-04
+..................................................  650/800  mean loss 4.059e-04
+..................................................  700/800  mean loss 4.065e-04
+..................................................  750/800  mean loss 4.085e-04
+..................................................  800/800  mean loss 4.066e-04
+
+  CHECK 11a -- all scores on the held-out right 30%, against the burst average
+  ============================================================================
+    network                        seed       PSNR [dB]  settled loss
+    -----------------------------  ----  --------------  ------------
+    noisy copy A (no denoising)       -  35.172 ± 0.006             -
+    supervised                      513  41.359 ± 0.006     9.896e-05
+    self-supervised (Noise2Noise)   513  41.336 ± 0.006     4.045e-04
+    self-supervised (Noise2Noise)  2026  41.286 ± 0.006     4.066e-04
+  settled loss = mean loss over the last 50 training steps (the self-supervised losses include the
+  target's own noise variance, so compare them with each other, not with the supervised one). The
+  seed changes the network's starting weights and the order of the training patches; the data are
+  the same.
+
+  CHECK 11b -- the two differences
+  ================================
+    difference                                                  PSNR [dB]  |difference| / seed gap
+    ----------------------------------------------------------  ---------  -----------------------
+    methods (item 10): self-supervised - supervised, seed 513      -0.023                     0.4x
+    seeds: self-supervised (Noise2Noise), seed 2026 - seed 513     -0.050                     1.0x
+  The ± of each score (0.006 dB) only reflects the 914,760 scored pixels, not retraining. Two seeds
+  give one seed-to-seed difference, a very rough measure of retraining spread: two draws from a
+  spread s typically differ by about 1.1 s but can differ by almost nothing or by 2.5 s.
+
+  DELIVERABLE 11 -- the second Noise2Noise score and what the comparison supports
+  ===============================================================================
+    self-supervised (Noise2Noise), seed 2026  41.286 ± 0.006  dB  (seed 513: 41.336 dB)
+    difference between seeds                          -0.050  dB
+    difference between methods (item 10)              -0.023  dB
+    Draft sentence for the write-up (edit in your own words): The difference between two seeds of
+        the same method (-0.05 dB) is much larger than the difference between the methods (-0.02
+        dB), so the item 10 gap is well within retraining noise and I cannot claim that either
+        method is better.
+
+*~*~*~*~*~*~*~*~*~*~ Problem 12 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 12a -- 8 random 128x128 crops of the held-out region
+  ==========================================================
+  Network: self-supervised (Noise2Noise), seed 513 (the one scored in items 8 and 10).
+    crop                             top-left (row, col) in the image  PSNR [dB]
+    -------------------------------  --------------------------------  ---------
+    1 (fixed crop)                   (844, 1538)                          41.197
+    2                                (1332, 1849)                         44.450
+    3                                (103, 1511)                          41.035
+    4                                (285, 1506)                          41.844
+    5                                (669, 1529)                          40.528
+    6                                (232, 1826)                          40.410
+    7                                (443, 1809)                          41.761
+    8                                (1079, 1428)                         40.404
+    -------------------------------  --------------------------------  ---------
+    mean of the crops                                                     41.453
+    std of the crops                                                       1.337
+    whole held-out region (item 10)                                       41.336
+  The crops do not overlap and sit away from the region edges. Each is a crop of the denoised
+  region, so the network sees the pixels around it. The mean of per-crop PSNRs need not equal the
+  PSNR of the whole region (PSNR is a logarithm of an average, so averaging in dB differs from
+  averaging the error).
+
+  CHECK 12b -- 5 fresh noise draws of the fixed crop (noise std 0.01742)
+  ======================================================================
+    noise draw                          PSNR [dB]
+    ----------------------------------  ---------
+    1                                      41.087
+    2                                      41.043
+    3                                      41.084
+    4                                      41.062
+    5                                      41.036
+    ----------------------------------  ---------
+    mean                                   41.063
+    std (measured, 5 draws)                 0.023
+    std predicted from the pixel count      0.048
+  Predicted = (10 / ln 10) sqrt(2 / 16,384 pixels), the sampling error of a PSNR from that many
+  independent noise pixels. A standard deviation from only 5 draws is itself uncertain by about 35%.
+
+  CHECK 12c -- how big is each source of variation? (all in dB)
+  =============================================================
+    source                                    size [dB]  where from
+    ----------------------------------------  ---------  ------------
+    location in the image (std over 8 crops)      1.337  this problem
+    noise realization (std over 5 draws)          0.023  this problem
+    retraining (|seed 2026 - seed 513|)           0.050  problem 11
+    method (|self-supervised - supervised|)       0.023  problem 10
+  A difference between two scores is only worth reporting if it is clearly bigger than the sources
+  of variation that could produce it. Which crop you score and which noise you draw move the number
+  by different amounts.
+
+  DELIVERABLE 12 -- mean and standard deviation of the self-supervised (Noise2Noise) score
+  ========================================================================================
+    8 random 128x128 crops     41.453 ± 1.337  dB  (std across crops, n = 8)
+    5 noise draws of one crop  41.063 ± 0.023  dB  (std across draws, n = 5)
+    The first spread is the variation from WHERE you look (content: detail, brightness); the second
+    is the variation from the noise alone, and it should be near the predicted 0.048 dB. ± is the
+    sample standard deviation, not the standard error of the mean (0.473 dB and 0.010 dB). Scored
+    with seed 513's network; fresh noise uses seed 13.
+
+*~*~*~*~*~*~*~*~*~*~ Problem 14 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 14a -- is the noise field what we meant to make?
+  ======================================================
+    noise                             std [DN]  lag-1 rows  lag-1 cols
+    --------------------------------  --------  ----------  ----------
+    white (items 5-12)                    62.2      +0.001      -0.001
+    smoothed with a 1-pixel Gaussian      62.1      +0.778      +0.778
+    predicted for the smoothed field      62.1      +0.779      +0.779
+  lag-1 = correlation between neighboring pixels along rows / down columns. Same noise power (std)
+  as the training noise, but neighboring pixels now move together: the smoothing puts the noise at
+  low spatial frequencies, where real image structure lives. Predicted lag-1 correlation of
+  Gaussian-smoothed white noise = exp(-d^2 / (4 s^2)) for distance d = 1 and smoothing s = 1 pixel.
+
+  CHECK 14b -- white vs correlated noise of the same std, held-out region
+  =======================================================================
+    noise (all PSNR in dB)        in  out: self-sup.  out: supervised  self-sup. gain
+    -------------------------  -----  --------------  ---------------  --------------
+    white (item 10)            35.17           41.34            41.36           +6.16
+    correlated (this problem)  35.18           36.73            36.71           +1.55
+
+  LaTeX table saved to output/hw7/p14_psnr_table.tex
+
+  DELIVERABLE 14 -- PSNR in and out for correlated noise
+  ======================================================
+    PSNR going in                      35.181 ± 0.006  dB
+    PSNR coming out (self-supervised)  36.732 ± 0.006  dB  (+1.55; white noise: +6.16)
+    Scored on the held-out region against the burst average of 20 frames, peak 1, no clipping; the
+    supervised network gets 36.71 dB. Figure: output/hw7/p14_correlated_noise.png.
+
+*~*~*~*~*~*~*~*~*~*~ Problem 15 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 15a -- what the real noise looks like next to the simulated noise
+  =======================================================================
+    noise                                 std [DN]  var. brightest/darkest  lag-1 rows  lag-1 cols
+    ------------------------------------  --------  ----------------------  ----------  ----------
+    white, training level (item 10)           62.2                   1.00x      +0.001      -0.001
+    white, at the real frame's level          20.4                   1.00x      -0.000      -0.001
+    real raw frame 0 minus burst average      20.4                   8.76x      +0.084      -0.073
+  var. brightest/darkest = noise variance in the brightest quarter of the image over the darkest
+  quarter; 1.00x = the same variance at every brightness (white Gaussian noise). lag-1 = neighbor
+  correlation along rows / down columns. Brightness is taken from the burst average of 20 frames.
+  Frame 0 is part of that average (weight 1/20), so its residual slightly understates the frame's
+  own noise (by about 2.5%).
+
+  CHECK 15b -- the network on simulated and real noise, held-out region
+  =====================================================================
+    noise (all PSNR in dB)              in  out: self-sup.  out: supervised  self-sup. gain
+    -------------------------------  -----  --------------  ---------------  --------------
+    white, training level (item 10)  35.17           41.34            41.36           +6.16
+    white, at the real level         44.84           44.04            44.13           -0.80
+    real raw frame 0                 44.84           43.97            43.99           -0.87
+
+  LaTeX table saved to output/hw7/p15_psnr_table.tex
+
+  CHECK 15c -- does the choice of frame, or of reference, matter?
+  ===============================================================
+    real frame vs reference (PSNR in dB)        in    out   gain
+    ---------------------------------------  -----  -----  -----
+    frame 0 vs burst average                 44.84  43.97  -0.87
+    frame 0 vs average of the other frames   44.39  43.86  -0.54
+    frame 10 vs burst average                46.98  43.93  -3.05
+    frame 10 vs average of the other frames  46.53  43.86  -2.68
+  The network never saw any raw frame as an input or its right 30% in training; it trained on the
+  burst average of 20 frames plus synthetic noise, and every frame contributes 1/20 to that average.
+  A frame scored against the full average shares that 1/N of its own noise with the reference;
+  scoring against the average of the OTHER frames removes the sharing, and should lower the 'in'
+  PSNR by 20 log10(N/(N-1)) = 0.45 dB (measured: 0.45 dB). Frame 10 is resampled into the average's
+  coordinates (a shift of under a pixel), which lowers its noise by a few percent; frame 0, the
+  alignment reference, is not resampled. The gains agree to within 2.51 dB across all four rows.
+
+  DELIVERABLE 15 -- a real raw frame through the network
+  ======================================================
+    PSNR going in (real frame 0)       44.840 ± 0.006  dB
+    PSNR coming out (self-supervised)  43.968 ± 0.006  dB  (-0.87; item 10 white noise: +6.16)
+    Draft sentences for the write-up (edit in your own words, and check them against CHECK 15a and
+        15b): The network was trained on noise 3.0x stronger than the real frame's (62 DN against 20
+        DN), so on weakly noisy input it also removes real detail: even on white Gaussian noise at
+        the real level it changes the PSNR by only -0.80 dB, against +6.16 dB at the training level.
+        The real noise is also not the white, uniform Gaussian noise it learned: its variance rises
+        8.8x from the darkest to the brightest quarter of the image (shot noise) and neighboring
+        pixels are correlated (lag-1 correlation +0.08 along rows, -0.07 down columns), so the real
+        frame changes by -0.87 dB, less than the -0.80 dB for white noise of the same std.
+    Scored against the same burst average of 20 frames, held-out region, peak 1, no clipping.
+    Figure: output/hw7/p15_real_frame.png.
+
+*~*~*~*~*~*~*~*~*~*~ Problem 16 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 16a -- the exported file
+  ==============================
+    file    output/hw7/noise2noise_seed513.onnx
+    size                     165  KB, weights inside the file
+    ONNX opset                20
+    input                  noisy  [1, 1, height, width]
+    output              denoised  [1, 1, height, width]
+    extra files needed         0  (0 = one self-contained file)
+    12 nodes: Conv x6, Relu x5, Sub x1
+  height and width are names, not numbers: those two dimensions are free, so the same file runs at
+  any image size. The batch (1) and channel (1) counts are fixed.
+
+  CHECK 16b -- ONNX vs PyTorch on the same input, at three image sizes
+  ====================================================================
+    input                                  |ONNX - torch32|  |torch32 - torch64|  |ONNX - torch64|
+    -------------------------------------  ----------------  -------------------  ----------------
+    512 x 512 crop (the input of item 17)          8.20e-08             7.66e-08          6.21e-08
+    whole held-out region 1512 x 605               9.31e-08             6.50e-08          6.87e-08
+    odd-sized crop 301 x 257                       7.45e-08             4.93e-08          5.30e-08
+  Each entry is the LARGEST absolute difference over every output pixel. torch32 = PyTorch in 32-bit
+  floats (the file's precision), torch64 = the same weights and input in 64-bit floats, a near-exact
+  reference.
+
+  DELIVERABLE 16 -- largest absolute difference, ONNX vs PyTorch
+  ==============================================================
+    largest |ONNX - PyTorch|, 512x512    8.20e-08  (linear light, 0-1)
+    compare against: float32 rounding    7.66e-08  (PyTorch float32 vs float64)
+    difference / (eps x largest output)       1.0  (eps 1.19e-07 x 0.687 = 8.2e-08)
+    Draft sentence for the write-up (edit in your own words): ONNX and PyTorch both compute in
+        32-bit floats but add up each convolution's products in different orders, so the two differ
+        by rounding, not by error; the difference (8.2e-08) should be about the size of float32's
+        own rounding error for this network and input (7.7e-08, the distance from PyTorch float32 to
+        float64), 1.0 float32 epsilons of the output, and it is 2.1e-05 of one 8-bit gray level
+        (1/255), far too small to matter.
+
+*~*~*~*~*~*~*~*~*~*~ Problem 17 ~*~*~*~*~*~*~*~*~*~*
+
+  CHECK 17a -- 10 timed runs (1 warm-up run thrown away)
+  ======================================================
+    run                  time [ms]
+    -------------------  ---------
+    warm-up (discarded)      179.1
+    -------------------  ---------
+    1                         90.6
+    2                         85.8
+    3                         88.2
+    4                         86.6
+    5                         88.1
+    6                         86.3
+    7                         86.3
+    8                         87.2
+    9                         96.7
+    10                        92.4
+  The first call is slower (memory is allocated and kernels are chosen on first use), which is why
+  it is not counted.
+
+  DELIVERABLE 17 -- time of one forward pass through onnxruntime
+  ==============================================================
+    time per forward pass    88.8 ± 3.5  ms  (mean ± std of 10 runs)
+    range                  85.8 to 96.7  ms
+    image size                512 x 512  pixels, 1 channel, float32, batch 1
+    throughput                      3.0  megapixels per second
+    Hardware: Apple M1, 8 logical cores, arm64.
+    Software: onnxruntime 1.31.1 (CPUExecutionProvider), Darwin 25.6.0, Python 3.12.14.
+    The model file is output/hw7/noise2noise_seed513.onnx. The spread is the run-to-run variation on
+    this machine at this moment (other programs, power mode and heat all move it); another computer
+    or a GPU needs its own numbers.

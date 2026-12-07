@@ -1,0 +1,118 @@
+data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+output: output/project2; results: results2.json
+
+=================== calibration (full data) ===================
+  [Calibration] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+
+  CALIBRATION A -- dark frames, flat fields and photon transfer (current Lightroom profile)
+  =========================================================================================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project2/Dark_Frames/ISO2000: 12 frames, ISO 2000: 151 hot, 0 stuck (corrected); 5509 warm (recorded, not corrected)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project2/Dark_Frames/ISO64: 12 frames, ISO 64: 0 hot, 0 stuck (corrected); 812 warm (recorded, not corrected)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  images/iPhone16/Lightroom/Project3/linearity: 52 files, 8 well-exposed flats -> shading; 0 dead and 0 bright pixels
+    corner / center: R 0.21, G1 0.21, G2 0.21, B 0.22
+    photon transfer (ISO 200, 16 pairs): K = 0.7897 ± 0.0032 DN/e-, read noise = 2.86 ± 0.02 e-  (Project 1 at ISO 64: 0.2532 DN/e-, 7.24 e-)
+     ISO  channel       black [DN]  read noise [DN]  dark FPN [DN]
+    ----  -------  ---------------  ---------------  -------------
+    2000  R        527.597 ± 0.014             3.88           0.52
+    2000  G1       527.499 ± 0.007             3.46           0.49
+    2000  G2       527.500 ± 0.007             3.45           0.49
+    2000  B        527.451 ± 0.006             3.67           0.34
+      64  R        527.432 ± 0.003             1.95           0.00
+      64  G1       527.502 ± 0.003             1.81           0.00
+      64  G2       527.502 ± 0.003             1.81           0.00
+      64  B        527.405 ± 0.003             1.81           0.00
+    LaTeX: output/project2/calibration/partA_dark_frames.txt
+  wrote calibration/: dark_frames.csv, defect_pixels.csv (6472 rows), noise_model.csv, shading_rggb.npy/.json
+
+=================== part_b (full data) ===================
+  [Part B] data: FULL CAPTURE SET (images/iPhone16/Lightroom/Project2/, not in the repository)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+
+  PART B -- learned denoiser vs. non-local means (full frames)
+  ============================================================
+     ISO  frames      K [DN/e-]     read [e-]          a          b
+    ----  ------  -------------  ------------  ---------  ---------
+      64      26  0.317 ± 0.009   2.35 ± 0.31  8.882e-05   4.35e-08
+      80      20  0.344 ± 0.008   3.15 ± 0.24  9.629e-05   9.18e-08
+     200      20  0.934 ± 0.017  not resolved  2.619e-04  -5.63e-08
+    1000      20  1.824 ± 0.012   1.66 ± 0.11  5.112e-04   7.22e-07
+    2000      20  1.792 ± 0.007   1.29 ± 0.08  5.023e-04   4.18e-07
+    Noise model per burst: its LAST frame against the mean of the others (never scored). These are
+    per-pixel values; the review's R1 (K vs. ISO) is still open, see the tracker.
+    training on mps (torch 2.14.0, cuda False, mps True): 3000 steps x 16 patches of 64 x 64 plane
+        px, noise levels ISO 200, 1000, 2000, 19 clean scene(s) binned 2 x 2
+..................................................  50/3000  mean loss 1.125e-03
+..................................................  100/3000  mean loss 9.822e-04
+..................................................  150/3000  mean loss 9.091e-04
+..................................................  200/3000  mean loss 7.679e-04
+..................................................  250/3000  mean loss 6.517e-04
+..................................................  300/3000  mean loss 5.382e-04
+..................................................  350/3000  mean loss 4.627e-04
+..................................................  400/3000  mean loss 4.053e-04
+..................................................  450/3000  mean loss 3.828e-04
+..................................................  500/3000  mean loss 3.865e-04
+..................................................  550/3000  mean loss 3.545e-04
+..................................................  600/3000  mean loss 3.460e-04
+..................................................  650/3000  mean loss 3.473e-04
+..................................................  700/3000  mean loss 3.523e-04
+..................................................  750/3000  mean loss 3.259e-04
+..................................................  800/3000  mean loss 3.312e-04
+..................................................  850/3000  mean loss 3.348e-04
+..................................................  900/3000  mean loss 3.156e-04
+..................................................  950/3000  mean loss 3.221e-04
+..................................................  1000/3000  mean loss 3.204e-04
+..................................................  1050/3000  mean loss 3.292e-04
+..................................................  1100/3000  mean loss 3.235e-04
+..................................................  1150/3000  mean loss 3.161e-04
+..................................................  1200/3000  mean loss 3.146e-04
+..................................................  1250/3000  mean loss 3.163e-04
+..................................................  1300/3000  mean loss 3.145e-04
+..................................................  1350/3000  mean loss 3.044e-04
+..................................................  1400/3000  mean loss 3.098e-04
+..................................................  1450/3000  mean loss 3.124e-04
+..................................................  1500/3000  mean loss 3.103e-04
+..................................................  1550/3000  mean loss 2.963e-04
+..................................................  1600/3000  mean loss 3.029e-04
+..................................................  1650/3000  mean loss 3.029e-04
+..................................................  1700/3000  mean loss 2.981e-04
+..................................................  1750/3000  mean loss 2.990e-04
+..................................................  1800/3000  mean loss 3.016e-04
+..................................................  1850/3000  mean loss 2.986e-04
+..................................................  1900/3000  mean loss 3.118e-04
+..................................................  1950/3000  mean loss 3.051e-04
+..................................................  2000/3000  mean loss 2.896e-04
+..................................................  2050/3000  mean loss 3.004e-04
+..................................................  2100/3000  mean loss 2.924e-04
+..................................................  2150/3000  mean loss 2.917e-04
+..................................................  2200/3000  mean loss 3.052e-04
+..................................................  2250/3000  mean loss 2.965e-04
+..................................................  2300/3000  mean loss 2.961e-04
+..................................................  2350/3000  mean loss 2.943e-04
+..................................................  2400/3000  mean loss 2.931e-04
+..................................................  2450/3000  mean loss 2.951e-04
+..................................................  2500/3000  mean loss 2.843e-04
+..................................................  2550/3000  mean loss 2.908e-04
+..................................................  2600/3000  mean loss 2.947e-04
+..................................................  2650/3000  mean loss 2.959e-04
+..................................................  2700/3000  mean loss 2.880e-04
+..................................................  2750/3000  mean loss 2.878e-04
+..................................................  2800/3000  mean loss 2.839e-04
+..................................................  2850/3000  mean loss 2.881e-04
+..................................................  2900/3000  mean loss 2.855e-04
+..................................................  2950/3000  mean loss 2.856e-04
+..................................................  3000/3000  mean loss 2.823e-04
+    trained in 1.9 min; final loss 2.84e-04 (input noise variance 9.77e-04); saved
+        output/project2/partB/partB_dncnn.pt and models/dncnn_bayer_vst.pt
+
+  DELIVERABLE B -- denoising on held-out real pairs, per ISO (full frames)
+  ========================================================================
+    Display sRGB (Part A render without sharpening), peak 1, 8-px margin; raw = linear Bayer planes.
+    +/- combines the spread over 4 scored frames with the scene-sampling sd over 6 x 8 tiles. LPIPS:
+    lower is better, on tiles of at least 64 px (learned.lpips_slices).

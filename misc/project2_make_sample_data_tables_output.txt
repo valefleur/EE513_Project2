@@ -1,0 +1,16 @@
+
+| Folder | Raw | JPEG | ISO | Shutter | Lens | What it shows |
+| :--- | ---: | ---: | :--- | :--- | :--- | :--- |
+| `Dark_Frames/ISO2000` | 12 | 0 | 2000 | 1/10 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Dark_Frames/ISO64` | 12 | 0 | 64 | 1/10 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Detector_Scenes` | 43 | 43 | 64, 100, 125, 160, 200, 250, 400, 500, 1000, 2500, 3200, 4000, 5000, 6400, 10000 | 1/10000 s to 1/15 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Still-Life/stable/set1_ISO200` | 20 | 0 | 200 | 1/125 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Still-Life/stable/set2_ISO1000` | 20 | 0 | 1000 | 1/125 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Still-Life/stable/set3_ISO2000` | 20 | 0 | 2000 | 1/125 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Still-Life/stable/set4_ISO80` | 20 | 0 | 80 | 1/125 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Still-Life/stable/set5_ISO64` | 26 | 0 | 64 | 1/125 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+| `Still-Life/unstable` | 30 | 0 | 200 | 1/125 s | iPhone 16 Pro Max back camera 6.765mm f/1.78 |  |
+
+inventory: output/project2/capture_inventory.csv and .md (fill in the last column, then paste into the README)
+scene table: misc/detector_scenes.csv, 43 scenes, 0 without a JPEG, hand edits kept for 43. Fill in: use, lighting, objects, hard, notes (lighting: florescent, led, incandesent, cloudy, shade, other)
+  labels: 0 problems; 21 scenes marked use = y (the assignment asks for 10-20)

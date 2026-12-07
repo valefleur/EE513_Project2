@@ -1,0 +1,89 @@
+uv run hw6.py
+
+*~*~*~*~*~*~*~*~*~*~ Problem 1 ~*~*~*~*~*~*~*~*~*~*
+PyTorch Version: 2.14.0
+Running on a MacBook Air M1, 2020 with 16GB of memory.
+The test tensor is stored on the [cpu] device.
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 2 ~*~*~*~*~*~*~*~*~*~*
+NumPy	   shape	        [(144, 256, 3)] and type [uint8].
+from_numpy shape    [torch.Size([144, 256, 3])] and type [torch.uint8].
+permute    shape    [torch.Size([3, 144, 256])] and type [torch.uint8].
+float32    shape    [torch.Size([3, 144, 256])] and type [torch.float32].
+unsqueeze  shape [torch.Size([1, 3, 144, 256])] and type [torch.float32].
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 3 ~*~*~*~*~*~*~*~*~*~*
+re-squeezed	   shape [torch.Size([3, 144, 256])] and type [torch.float32].
+re-permuted	   shape [torch.Size([144, 256, 3])] and type [torch.float32].
+Scaled back to int shape [torch.Size([144, 256, 3])] and type [torch.uint8].
+NumPy		   shape [(144, 256, 3)]	     and type [uint8].
+The original NumPy array equals the restored Numpy array.
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 4 ~*~*~*~*~*~*~*~*~*~*
+f'(2.0) = 144.0 by hand.
+f'(2.0) = 144.0 by PyTorch autograd.
+Difference: 0.0
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 5 ~*~*~*~*~*~*~*~*~*~*
+Reality:		slope [2.000] and intercept [3.000].
+PyTorch gradient decent slope [2.036] and intercept [2.723].
+The Least Squares found slope [2.022] and intercept [2.911].
+Difference in slope:	  0.015
+Difference in intercept: -0.188
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 6 ~*~*~*~*~*~*~*~*~*~*
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 7 ~*~*~*~*~*~*~*~*~*~*
+Learning rate [0.001] final slope [2.036] and intercept [2.723].
+Learning rate [0.002] final slope [2.023] and intercept [2.898].
+Learning rate [0.003] final slope [2.022] and intercept [2.910].
+Learning rate [0.004] final slope [2.022] and intercept [2.911].
+Learning rate [0.005] final slope [2.022] and intercept [2.911].
+Learning rate [0.006] final slope [2.022] and intercept [2.911].
+Learning rate [0.007] final slope [2.022] and intercept [2.911].
+Learning rate [0.008] final slope [2.022] and intercept [2.911].
+Learning rate [0.009] final slope [nan] and intercept [nan].
+Learning rate [0.010] final slope [nan] and intercept [nan].
+It broke around a learning rate of 0.008.  Up to that point, the estimated slope and intercept were getting more accurate, but then the loss curve went up exponentially and both the slope and the intercept went to NaN.  The initial loss starts high, drops as the learning rate increases, and then climbs again as the learning rate gets too high.
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 8 ~*~*~*~*~*~*~*~*~*~*
+Kernel shape [(5, 5)] and total weight [1.0].
+Conv2d weight shape [torch.Size([3, 1, 5, 5])] and requires_grad [False].
+Filtered tensor shape [torch.Size([1, 3, 144, 256])].
+Scipy filtered image shape [(144, 256, 3)] and type [float64].
+Max difference between PyTorch and Scipy filtered images: 2.807293e-07
+float32 eps: 1.192093e-07, float64 eps: 2.220446e-16
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 9 ~*~*~*~*~*~*~*~*~*~*
+Interior max: [0.000000280729] or [2.807e-07]
+Border   max: [0.000000209314] or [2.093e-07]
+There was no disagreement between the PyTorch and SciPy approaches beyond the float32 rounding.  The max difference of 2.8e-07 is accumulated rounding error from float32 arithmetic compared to float64 arithmetic.  The interior max is 2.8e-07 and the border max is 2.1e-07, so there is no disagreement in the border handling either.
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 10 ~*~*~*~*~*~*~*~*~*~*
+Number of parameters in SmallDenoiser: 4945
+Layer 0: Conv2d has 160 parameters with shapes: [(16, 1, 3, 3), (16,)]
+Layer 1: ReLU has 0 parameters with shapes: []
+Layer 2: Conv2d has 2320 parameters with shapes: [(16, 16, 3, 3), (16,)]
+Layer 3: ReLU has 0 parameters with shapes: []
+Layer 4: Conv2d has 2320 parameters with shapes: [(16, 16, 3, 3), (16,)]
+Layer 5: ReLU has 0 parameters with shapes: []
+Layer 6: Conv2d has 145 parameters with shapes: [(1, 16, 3, 3), (1,)]
+Receptive field hit shape: (96, 96), rows: 9, cols: 9
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 11 ~*~*~*~*~*~*~*~*~*~*
+Clean crop shape: torch.Size([1, 3, 44, 156])
+Number of parameters in SmallDenoiser: 5523
+
+
+*~*~*~*~*~*~*~*~*~*~ Problem 12 ~*~*~*~*~*~*~*~*~*~*
+Peak 1.0, clipped to [0, 1]: noisy 21.43 dB, denoised 31.29 db.
