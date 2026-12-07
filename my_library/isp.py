@@ -272,7 +272,7 @@ def tone_curve(rgb_linear, exposure):
 # The chain
 # ---------------------------------------------------------------------------
 
-def run_pipeline(planes_dn, cal, order=BASELINE, demosaic="mhc", keep=False):
+def run_pipeline(planes_dn, cal, order=BASELINE, demosaic="mhc", keep=False, before_stage=None, after_stage=None):
     """Run the stages in `order` on raw DN planes; return the display image and what happened.
 
     The data changes form along the way (raw DN planes -> linear planes -> linear RGB ->
@@ -292,6 +292,9 @@ def run_pipeline(planes_dn, cal, order=BASELINE, demosaic="mhc", keep=False):
         "sharpen_raw" (unsharp mask on the raw planes, sigma halved to plane pixels).
     demosaic : "mhc" or "bilinear".
     keep : keep a copy of the data after every stage (for figures).
+    before_stage, after_stage : optional callbacks, before_stage(stage) and
+        after_stage(stage, data, seconds, exposure), around every stage (the --demo narration).
+        They see the data but must not change it.
 
     Returns
     -------
@@ -302,6 +305,8 @@ def run_pipeline(planes_dn, cal, order=BASELINE, demosaic="mhc", keep=False):
     exposure, times, kept = cal.get("exposure"), {}, {}
     sigma, amount = cal.get("sharpen", (SHARPEN_SIGMA, SHARPEN_AMOUNT))
     for stage in order:
+        if before_stage is not None:
+            before_stage(stage)
         t0 = time.perf_counter()
         is_planes = x.ndim == 3 and x.shape[0] == 4
         match stage:
@@ -341,6 +346,8 @@ def run_pipeline(planes_dn, cal, order=BASELINE, demosaic="mhc", keep=False):
             case _:
                 raise ValueError(f"unknown stage {stage!r}")
         times[stage] = time.perf_counter() - t0
+        if after_stage is not None:
+            after_stage(stage, x, times[stage], exposure)
         if keep:
             kept[stage] = np.array(x, copy=True)
     if x.ndim != 3 or x.shape[-1] != 3:

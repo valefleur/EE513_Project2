@@ -63,7 +63,11 @@ report draft exists.
    only if its alignment method and detection count match, so every cached scene was aligned by
    `find_alignment`); numbers in the Part C rows.
 6. 🟡 Report (3–5 pp), statement (1 p), README, video, PDF. README drafted (Dec 6): results
-   tables and figure captions from the Dec 5 full run.
+   tables and figure captions from the Dec 5 full run. Video: `uv run python project2.py --demo`
+   runs the pipeline on one raw file stage by stage, with a plain-language caption per stage in the
+   terminal and each stage's result in a window at a fixed place (`--demo-window x,y,w,h`, default
+   700,60,760,620; terminal to its left), then the finished image and the key figures (one Part C
+   page, `partC_detections_6.png`). No narration needed; previews land in `output/.../demo/`.
 
 ---
 
@@ -752,3 +756,7 @@ one-page statement draws on it; add new rows there.
 - Decisions and verification moved verbatim to `DECISIONS_AND_VERIFICATION.md` (Dec 6), with a
   header saying whose voice is whose; the tracker keeps a pointer. README links to it; the
   report's one-page statement is outlined in the `.tex` and references it.
+- `--demo` for the video (`my_library/demo.py`, `project2.run_demo`): stage-by-stage narration in
+  the terminal, each stage's preview and then the key figures shown for `--demo-seconds` in a
+  window at `--demo-window` (Tk, or macOS Preview via AppleScript, or none); `isp.run_pipeline`
+  gained before/after stage callbacks (no effect when unused). Four tests, headless.

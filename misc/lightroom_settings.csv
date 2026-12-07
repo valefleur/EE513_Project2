@@ -1,0 +1,3 @@
+SourceFile,FileName,ISO,ExposureTime,Software,CameraProfile,ProcessVersion,WhiteBalance,Sharpness,LuminanceSmoothing,ColorNoiseReduction,LensProfileEnable,CropTop,CropBottom,BaselineExposure
+images/iPhone16/Lightroom/Project2/Dark_Frames/ISO64/APC_0972.dng,APC_0972.dng,64,1/10,Adobe Lightroom 12.0.0 (iOS),Adobe Standard,15.4,Custom,0,0,0,0,0.125,0.875,0
+images/iPhone16/Lightroom/Project3/linearity/APC_0926.dng,APC_0926.dng,200,1/250,Adobe Lightroom 12.0.0 (iOS),Adobe Standard,15.4,Custom,0,0,0,0,0.125,0.875,0.02

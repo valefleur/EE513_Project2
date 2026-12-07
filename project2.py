@@ -56,6 +56,7 @@ import my_library.calibration as cal
 import my_library.crop_figures as cf
 import my_library.demosaic as dm
 import my_library.denoiser as dn
+import my_library.demo as demo
 import my_library.detector as det
 import my_library.image_metadata as meta
 import my_library.isp as isp
@@ -1904,6 +1905,123 @@ def _not_yet(name):
     return run
 
 
+# =============================================================================
+# --demo: one raw file through the pipeline, narrated, then the project's key figures
+# =============================================================================
+
+FIGURES_DIR = Path("Figures")   # the README's committed figures; output/ is searched when one is missing
+DEMO_FIGURES = (
+    ("part0_crop_busiest.png", "Part 0: demosaicing scored against a reference built from an averaged burst"),
+    ("partA_shading_maps.png", "Part A: lens-shading maps per Bayer channel, measured from flat fields"),
+    ("partA_ablation_crops.png", "Part A: ablation, the same crop with each stage removed or moved"),
+    ("noise_iso_K_vs_iso.png", "Noise: conversion gain vs. ISO; the analog gain stops near ISO 430"),
+    ("partB_crop_dncnn_wins.png", "Part B: learned denoiser vs. non-local means, a crop where the DnCNN wins"),
+    ("partB_crop_dncnn_loses.png", "Part B: and a crop where the DnCNN loses"),
+    ("partC_detections_6.png", "Part C: detections on the phone JPEG, my ISP and the minimal raw path"),
+)
+
+
+def demo_caption(stage, c, lighting, model, exposure=None):
+    """One plain-language line per stage, with the numbers this run uses."""
+    k = isp.wb_gains4(c["wb_gains"]).ravel()
+    sigma, amount = c["sharpen"]
+    n_def = 0 if c.get("defects") is None else len(c["defects"])
+    shade = (f"corners brightened up to x{1 / float(np.min(c['shading'])):.1f}" if c.get("shading") is not None
+             else "no shading map calibrated: skipped")
+    return {
+        "black": f"Black level: subtract {', '.join(f'{v:.1f}' for v in c['black'])} DN (R, G1, G2, B), divide by "
+                 f"the range to saturation: 0 = black, 1 = full scale",
+        "defects": f"Defect correction: {n_def} hot or stuck pixels replaced by the median of same-color neighbors",
+        "shading": f"Lens shading: divide by the flat-field map ({shade})",
+        "wb": f"White balance ({lighting}): gains R {k[0]:.2f}, G 1.00, B {k[3]:.2f}, from the gray patches",
+        "denoise": f"Denoising: non-local means after a variance-stabilizing transform "
+                   f"(noise model var = {model['a']:.2e} x + {max(model['b'], 0):.1e})",
+        "demosaic": "Demosaicing (Malvar-He-Cutler): four half-resolution planes -> full-resolution RGB",
+        "color": "Color matrix: camera RGB -> linear sRGB, from the color-checker calibration",
+        "tone": "Exposure and sRGB tone curve: linear light -> display"
+                + (f" (exposure x{exposure:.2f})" if exposure is not None else ""),
+        "sharpen": f"Sharpening: unsharp mask, sigma {sigma:g} px, amount {amount:g}",
+    }[stage]
+
+
+def run_demo(args):
+    """--demo: one raw file through the correct pipeline, one stage at a time, each stage's result
+    shown in a window at --demo-window for --demo-seconds; then the finished image; then the
+    project's key figures (DEMO_FIGURES, from Figures/ or the output folder). For a screen
+    recording without narration: the terminal says what each step does, the window shows it.
+    Writes the previews to <output>/demo/; touches nothing else (no results2.json)."""
+    raw = Path(args.demo_raw or args.sample_scene)
+    if not raw.exists():
+        raise SystemExit(f"--demo: no raw file at {report.rel(raw)} (--demo-raw PATH)")
+    viewer = demo.Viewer(args.demo_viewer, demo.parse_window(args.demo_window), args.demo_seconds)
+    out_dir = args.output / "demo"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("*.jpg"):
+        old.unlink()
+    step = lambda text: (print(f"\n  {text}", flush=True), time.sleep(min(1.0, args.demo_seconds / 4)))
+
+    print(f"\nNote: I am not yet ready to share my voice with AI and therefore I will not be talking during this video.")
+    print(f"Instead, the terminal will print what is happening at each stage and a window will show the results as the\nimage goes through my ISP.  Enjoy!")
+    # pause for 3 seconds to let the user read the note before starting the demo
+    time.sleep(3)
+
+    report.banner("DEMO", "ISP", f"{raw.name}: raw sensor data -> finished image")
+    print(f"    {viewer.describe()}")
+    planes, _ = bu.load_rggb_planes_dn(raw)
+    md = meta.raw_metadata(raw)
+    iso = int(md.iso)
+    calib = cal.load_calibration()
+    c, lighting, model = scene_calibration(args, calib, raw.stem, planes, iso)
+    step(f"Raw file: {planes.shape[2] * 2} x {planes.shape[1] * 2} px, ISO {iso}, {md.exposure_s:.4g} s; "
+         f"four Bayer planes of 12-bit numbers. Nothing done yet: a gray veil (the black level) and a green cast")
+    first = demo.save_rgb(demo.stage_preview(planes, args.saturation, "raw"), out_dir / "00_raw.jpg")
+    viewer.show(first, "Raw sensor data (Bayer planes, gamma for viewing)")
+
+    shown = {"n": 0}
+    stages = [s for s in isp.BASELINE]
+
+    def before(stage):
+        shown["n"] += 1
+        print(f"\n  {shown['n']}/{len(stages)}  {demo_caption(stage, c, lighting, model)} ...", end="", flush=True)
+
+    def after(stage, x, seconds, exposure):
+        print(f" {seconds:.1f} s", flush=True)
+        kind = "display" if stage in ("tone", "sharpen") else "linear"
+        title = f"{shown['n']}/{len(stages)}  after {stage}" + ("" if kind == "display" else " (gamma for viewing)")
+        f = demo.save_rgb(demo.stage_preview(x, args.saturation, kind), out_dir / f"{shown['n']:02d}_{stage}.jpg")
+        viewer.show(f, title)
+
+    t0 = time.perf_counter()
+    out, info = isp.run_pipeline(planes, c, before_stage=before, after_stage=after)
+    total = sum(info["times"].values())
+    final = demo.save_rgb(out, out_dir / f"{raw.stem}_final.jpg")
+    step(f"Done: {total:.1f} s of processing for {out.shape[1]} x {out.shape[0]} px "
+         f"({time.perf_counter() - t0 - total:.0f} s more spent showing the steps). Finished image:")
+    viewer.show(final, f"My ISP: {raw.name}, finished")
+
+    figures = [(demo_figure_path(name, args.output), caption) for name, caption in DEMO_FIGURES]
+    if any(f for f, _ in figures):
+        step("Results from the rest of the project:")
+    for f, caption in figures:
+        if f is None:
+            continue
+        print(f"    {caption}", flush=True)
+        viewer.show(f, caption)
+    missing = [name for (name, _), (f, _) in zip(DEMO_FIGURES, figures) if f is None]
+    if missing:
+        print(f"\n    not found (run the parts first): {', '.join(missing)}")
+    print(f"\n  previews and the finished image: {report.rel(out_dir)}/")
+    return 0
+
+
+def demo_figure_path(name, output):
+    """A key figure from Figures/, else the newest copy under the output folder, else None."""
+    if (FIGURES_DIR / name).exists():
+        return FIGURES_DIR / name
+    hits = sorted(Path(output).rglob(name), key=lambda p: p.stat().st_mtime)
+    return hits[-1] if hits else None
+
+
 PARTS = {"calibration": run_calibration,
          "noise_iso": run_noise_iso,
          "part0": run_part0,
@@ -1924,6 +2042,18 @@ def build_parser():
     steps.add_argument("--part-a", dest="part_a", action="store_true", help="classical pipeline and ablation")
     steps.add_argument("--part-b", dest="part_b", action="store_true", help="learned denoiser")
     steps.add_argument("--part-c", dest="part_c", action="store_true", help="ONNX latency and detector")
+    dm_ = p.add_argument_group("--demo: one raw file through the pipeline, narrated, for a screen recording")
+    dm_.add_argument("--demo", action="store_true",
+                     help="run the pipeline stage by stage on --demo-raw, showing each result, then the key figures; "
+                          "runs nothing else")
+    dm_.add_argument("--demo-raw", type=Path, default=None, help="raw file (default: --sample-scene)")
+    dm_.add_argument("--demo-seconds", type=float, default=5.0, help="seconds each image stays up (default 5)")
+    dm_.add_argument("--demo-window", default="700,60,760,620",
+                     help="where the image window goes: x,y,width,height in screen points from the top-left "
+                          "(default 700,60,760,620; put the terminal at the left)")
+    dm_.add_argument("--demo-viewer", choices=("auto", "tk", "preview", "none"), default="auto",
+                     help="tk (matplotlib window), preview (macOS Preview via AppleScript), none (print paths); "
+                          "auto: tk if available, else preview on macOS")
 
     p.add_argument("--data", choices=("sample", "full"), default="sample",
                    help="'sample' (default): the committed sample_data/; 'full': the capture set in images/")
@@ -2000,6 +2130,8 @@ def resolve_paths(args):
 def main(argv=None):
     args = build_parser().parse_args(argv)
     resolve_paths(args)
+    if args.demo:
+        return run_demo(args)
     chosen = [name for name in PARTS if getattr(args, name)] or list(PARTS)
     entries = {}
     for name in chosen:
