@@ -49,8 +49,9 @@ uv run python project2.py --part-c                  # sample run: the committed 
 
 Defaults (image folders, the burst used as ground truth, measured black level and saturation) are
 named constants at the top of [`project2.py`](project2.py); flags override them
-(`uv run python project2.py --help`). Progress, decisions, verification and open questions live in
-[`PROJECT2_TRACKER.md`](PROJECT2_TRACKER.md).
+(`uv run python project2.py --help`). Progress and open questions live in
+[`PROJECT2_TRACKER.md`](PROJECT2_TRACKER.md); every decision, check and failure found is in
+[`DECISIONS_AND_VERIFICATION.md`](DECISIONS_AND_VERIFICATION.md).
 
 ### Data in this repository
 
@@ -547,8 +548,9 @@ configured for Claude Opus 5.5 (`claude-opus-5-5`). Gemini used for additional r
 **What I did:**
 
 - I shot every capture, labeled the detector scenes, chose the scenes and the training ISOs, and
-  made the project's decisions; the tracker records each decision with its reason and the
-  alternative rejected.
+  made the project's decisions;
+  [`DECISIONS_AND_VERIFICATION.md`](DECISIONS_AND_VERIFICATION.md) records each decision with its
+  reason and the alternative rejected.
 - I reviewed all code and generated text, including this README, before committing it. Claude
   delivered its work as patches; I ran the tests locally, ran every part on the full capture set,
   and gave feedback iteratively as the project progressed. Several bugs were found that way, and
@@ -558,7 +560,8 @@ configured for Claude Opus 5.5 (`claude-opus-5-5`). Gemini used for additional r
   checked against the code and the data; the required ones were fixed or answered, and the optional
   ones are listed with their status.
 
-**How the work was checked** (details in the tracker's "Decisions and verification" section):
+**How the work was checked** (details in
+[`DECISIONS_AND_VERIFICATION.md`](DECISIONS_AND_VERIFICATION.md)):
 
 - **Against independent implementations.** Each stage was tested against code it doesn't share:
   HW4's quarter-resolution reference, color-science for the color transform, torchvision for box
@@ -597,14 +600,14 @@ configured for Claude Opus 5.5 (`claude-opus-5-5`). Gemini used for additional r
   the Part C cropping bug and a cache that silently lost detections were caught.
 - **Looking at the images,** not only the numbers: crops, shading maps, detection boxes and
   training curves.
-- **Failures written down.** The tracker keeps a running list of every mistake found, including
+- **Failures written down.** `DECISIONS_AND_VERIFICATION.md` keeps a running list of every mistake found, including
   Claude's (a threshold that was statistically right and physically wrong, a dropped covariance
   term, a misleading docstring claim, a test built on a wrong assumption), how each was caught and
   how it was fixed.
 - **Privacy.** Printed paths are relative, so committed logs carry no personal paths.
 
 The remaining doubts, things neither of us could settle from the data, are listed under "Still
-unsure" in the tracker.
+unsure" in [`DECISIONS_AND_VERIFICATION.md`](DECISIONS_AND_VERIFICATION.md).
 
 ## Credits
 
